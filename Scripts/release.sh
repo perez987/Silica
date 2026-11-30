@@ -3,19 +3,20 @@
 #   <repo>/Distribute/Silica.<version>.dmg
 # Then publish.sh uploads it to a GitHub Release and updates the Sparkle feed (appcast.xml).
 #
-# Usage (from anywhere):
+# Usage:
 #   ./Scripts/release.sh                    full run: archive, export, notarize app, DMG
 #   DMG_ONLY=1 ./Scripts/release.sh         reuse the app already notarized in the cache
 #                                                 and only rebuild, sign and notarize the DMG
+#   ALLOW_DiRTY=1 ./Scripts/release.sh      build even with uncommitted changes (test DMG only: 
+#                                                `publish.sh` refuses to publish it)
 #   DMG_TOOL=node ./Scripts/release.sh      choose how the DMG is made (see below)
 #
 # DMG_TOOL:
-#   appdmg (default)  appdmg (npm) with our own window design (see below). Writes the window layout (.DS_Store)
-#                     directly, without scripting Finder, so it works on Tahoe on Intel.
-#   node              sindresorhus' create-dmg (npm) with its own standard design.
+#   DMG_TOOL=appdmg ./Scripts/release.sh (default) → appdmg (npm) with our own window design (see below);
+#   writes the window layout (.DS_Store) directly, without scripting Finder, so it works well on Tahoe on Intel
+#   DMG_TOOL=node ./Scripts/release.sh → sindresorhus' create-dmg (npm) with its own standard design
 #
-# Window design (appdmg): no background picture, so Finder's own window colour shows
-# and the window follows Light and Dark mode. Scripts/dmg-arrow.swift draws a grey arrow from
+# Window design (appdmg): no background picture. Scripts/dmg-arrow.swift draws a grey arrow from
 # the app to Applications on a transparent PNG, made at build time.
 #
 # Needs, all kept OUT of this repository:
@@ -207,4 +208,4 @@ echo "==> What Gatekeeper will say on another Mac"
 spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
 spctl --assess --type execute --verbose=2 "$APP_PATH"
 echo "==> Done: $DMG"
-echo "    Next: RELEASE_NOTES=\$'First change\\nSecond change' ./Scripts/publish.sh"
+echo "    Next: RELEASE_NOTES=\$'First line of changes\\nSecond line of changes' ./Scripts/publish.sh"
