@@ -3,14 +3,18 @@
     <channel>
         <title>Silica</title>
        <item>
-            <title>0.9.2</title>
-            <pubDate>Mon, 30 Nov 2026 22:44:58 +0100</pubDate>
+            <title>0.9.3</title>
+            <pubDate>Wed, 02 Dec 2026 21:35:14 +0100</pubDate>
             <link>https://github.com/perez987/Silica</link>
             <sparkle:fullReleaseNotesLink>https://github.com/perez987/Silica/releases</sparkle:fullReleaseNotesLink>
-            <sparkle:version>0092</sparkle:version>
-            <sparkle:shortVersionString>0.9.2</sparkle:shortVersionString>
+            <sparkle:version>0093</sparkle:version>
+            <sparkle:shortVersionString>0.9.3</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
             <description xml:lang="en"><![CDATA[
+			<h3>What's new in Silica 0.9.3</h3>
+			<ul>
+				<li>Minor update to file type mapping</li>
+			</ul>
 			<h3>What's new in Silica 0.9.2</h3>
 			<ul>
 				<li>Add scripts to automate the creation of releases and the publishing of DMGs to GitHub</li>
@@ -95,9 +99,9 @@
 			</ul>
 			]]></description>
             <enclosure 
-            url="https://github.com/perez987/Silica/releases/download/v0.9.2/Silica.0.9.2.dmg" 
+            url="https://github.com/perez987/Silica/releases/download/v0.9.3/Silica.0.9.3.dmg" 
             type="application/octet-stream" 
-            sparkle:edSignature="WPDPA1Vi9ncem4ArarOHdJgisTB5a+AxiWaisUZX3ftufi1JvINnuSFAkkr3TBZAcriZAraGEpXv446h2jqNCA==" length="8971830"/>
+            sparkle:edSignature="1psdAC9rfBaAmNgU126/S31yRiIhNt0G1FuRd47gAcV0UwbF1LIoOm8VzObJnClNWsXHhEnYWrFPMzjqUTSpCQ==" length="8423610"/>
         </item>
     </channel>
 </rss>
