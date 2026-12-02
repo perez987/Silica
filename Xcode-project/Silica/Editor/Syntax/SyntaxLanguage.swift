@@ -38,7 +38,7 @@ nonisolated enum SyntaxLanguage: String, Sendable, CaseIterable {
         case "js", "mjs", "cjs", "jsx": self = .javascript
         case "ts", "mts", "cts", "tsx": self = .typescript
         case "json", "jsonc", "json5", "xcproj", "babelrc", "eslintrc",
-            "webmanifest":
+            "webmanifest", "strings", "xcstrings":
             self = .json
         case "py", "pyi", "pyw": self = .python
         case "rb", "rake", "gemspec", "podspec": self = .ruby
@@ -285,7 +285,8 @@ private nonisolated enum Grammars {
         spans: [
             SyntaxPattern(.comment, P.blockComment),
             SyntaxPattern(.comment, P.lineComment),
-            SyntaxPattern(.property, ##""(?:\\.|[^"\\\n])*"(?=\s*:)"##),
+            // `"key" =` covers Apple `.strings` files, which share this grammar.
+            SyntaxPattern(.property, ##""(?:\\.|[^"\\\n])*"(?=\s*[:=])"##),
             SyntaxPattern(.string, P.doubleString),
         ]
     )
