@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The right sidebar, under the title bar row: a segmented control, then the outline
-/// of the active tab's file, or what there is to know about the file.
+/// The right sidebar, under the title bar row: a segmented control, then what there
+/// is to know about the active tab's file, or its outline.
 struct RightSidebar: View {
     let workspace: WorkspaceModel
 
@@ -42,8 +42,8 @@ struct RightSidebar: View {
 
     private var modePicker: some View {
         Picker("Right Sidebar", selection: mode) {
-            Text("Outline").tag(WorkspaceModel.RightSidebarMode.outline)
             Text("File Info").tag(WorkspaceModel.RightSidebarMode.info)
+            Text("Outline").tag(WorkspaceModel.RightSidebarMode.outline)
         }
         .tabsPickerStyle()
         .fillsWidth()

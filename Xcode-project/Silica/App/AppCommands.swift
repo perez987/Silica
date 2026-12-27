@@ -172,10 +172,10 @@ struct AppCommands: Commands {
 
             Divider()
 
-            Button("Outline") { workspace?.showRightSidebar(.outline) }
+            Button("File Info") { workspace?.showRightSidebar(.info) }
                 .disabled(workspace == nil)
 
-            Button("File Info") { workspace?.showRightSidebar(.info) }
+            Button("Outline") { workspace?.showRightSidebar(.outline) }
                 .disabled(workspace == nil)
 
             Divider()

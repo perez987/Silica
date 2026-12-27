@@ -21,7 +21,7 @@ final class WorkspaceModel {
     var sidebarMode: SidebarMode = .explorer
     var isRightSidebarVisible = false
     /// What the right sidebar shows about the active tab's file.
-    var rightSidebarMode: RightSidebarMode = .outline
+    var rightSidebarMode: RightSidebarMode = .info
     /// Goes up when the project is read from disk again, for what the File Info shows
     /// that no open tab keeps track of: a file's tags, or who may write to it.
     private(set) var refreshCount = 0
@@ -239,14 +239,14 @@ final class WorkspaceModel {
     // MARK: Right sidebar
 
     enum RightSidebarMode: String {
-        case outline, info
+        case info, outline
     }
 
     func toggleRightSidebar() {
         withAnimation(.snappy) { isRightSidebarVisible.toggle() }
     }
 
-    /// Outline and File Info in the View menu.
+    /// File Info and Outline in the View menu.
     func showRightSidebar(_ mode: RightSidebarMode) {
         if !isRightSidebarVisible { toggleRightSidebar() }
         rightSidebarMode = mode
@@ -1414,7 +1414,7 @@ final class WorkspaceModel {
         isRightSidebarVisible = session.isRightSidebarVisible ?? false
         rightSidebarMode =
             session.rightSidebarMode.flatMap(RightSidebarMode.init(rawValue:))
-            ?? .outline
+            ?? .info
         for tab in session.tabs {
             let url = sessionURL(for: tab.path)
             var isDirectory: ObjCBool = false
