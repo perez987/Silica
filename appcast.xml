@@ -3,14 +3,27 @@
     <channel>
         <title>Silica</title>
        <item>
-            <title>0.9.3</title>
-            <pubDate>Wed, 02 Dec 2026 21:35:14 +0100</pubDate>
+            <title>0.9.5</title>
+            <pubDate>Sun, 27 Dec 2026 12:22:34 +0100</pubDate>
             <link>https://github.com/perez987/Silica</link>
             <sparkle:fullReleaseNotesLink>https://github.com/perez987/Silica/releases</sparkle:fullReleaseNotesLink>
-            <sparkle:version>0093</sparkle:version>
-            <sparkle:shortVersionString>0.9.3</sparkle:shortVersionString>
+            <sparkle:version>0095</sparkle:version>
+            <sparkle:shortVersionString>0.9.5</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
             <description xml:lang="en"><![CDATA[
+			<h3>What's new in Silica 0.9.5</h3>
+			<ul>
+				<li>Ported commits from <a href="https://github.com/dqhieu/Silica" target="_blank">dqhieu/Silica</a></li>
+				<li>Add a code folding ribbon to the editor</li>
+				<li>Show a Markdown file and its preview side by side (⌥⇧⌘V)</li>
+				<li>Add a right sidebar with an outline and file info (⌥⌘B)</li>
+				<li>Add replace to Find in Project</li>
+				<li>Move through folders and files with the arrow keys in the file tree</li>
+				<li>Open new and conflicted Markdown files as source</li>
+				<li>Count padded cells toward the CSV preview limit</li>
+				<li>Highlight view buttons under the pointer and show their hints sooner</li>
+				<li>Show the Editor menu only once</li>
+			</ul>
 			<h3>What's new in Silica 0.9.3</h3>
 			<ul>
 				<li>Minor update to file type mapping</li>
@@ -99,9 +112,9 @@
 			</ul>
 			]]></description>
             <enclosure 
-            url="https://github.com/perez987/Silica/releases/download/v0.9.3/Silica.0.9.3.dmg" 
+            url="https://github.com/perez987/Silica/releases/download/v0.9.5/Silica.0.9.5.dmg" 
             type="application/octet-stream" 
-            sparkle:edSignature="1psdAC9rfBaAmNgU126/S31yRiIhNt0G1FuRd47gAcV0UwbF1LIoOm8VzObJnClNWsXHhEnYWrFPMzjqUTSpCQ==" length="8423610"/>
+            sparkle:edSignature="ZoakA4m+oqUvRne70NbyZzHVFhZMiZ+aBkt4NFRYFn8r5uZckvM6IlXiUFe0rskzLDtSEjYrpSgEMG5F6+ZZBg==" length="8921982"/>
         </item>
     </channel>
 </rss>
