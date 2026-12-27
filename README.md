@@ -112,13 +112,8 @@ Options for `release.sh`:
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome. Read
-[CONTRIBUTING.md](CONTRIBUTING.md) before you start on a change.
+Bug reports, ideas and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) before you start on a change.
 
 ## License
 
-Silica is released under the [MIT License](LICENSE). It includes
-[swift-markdown](https://github.com/swiftlang/swift-markdown),
-[swift-cmark](https://github.com/swiftlang/swift-cmark),
-[Sparkle](https://sparkle-project.org) and [libghostty-vt](https://lib.ghostty.org), whose licenses are in
-`Silica/Resources/Licenses` and in Settings › About.
+Silica is released under the [MIT License](LICENSE). It includes [swift-markdown](https://github.com/swiftlang/swift-markdown), [swift-cmark](https://github.com/swiftlang/swift-cmark), [Sparkle](https://sparkle-project.org) and [libghostty-vt](https://lib.ghostty.org), whose licenses are in `Xcode-project/Silica/Resources/Licenses` and in Settings › About.
