@@ -3,14 +3,18 @@
     <channel>
         <title>Silica</title>
        <item>
-            <title>0.9.5</title>
-            <pubDate>Sun, 27 Dec 2026 12:22:34 +0100</pubDate>
+            <title>0.9.6</title>
+            <pubDate>Sun, 27 Dec 2026 14:05:42 +0100</pubDate>
             <link>https://github.com/perez987/Silica</link>
             <sparkle:fullReleaseNotesLink>https://github.com/perez987/Silica/releases</sparkle:fullReleaseNotesLink>
-            <sparkle:version>0095</sparkle:version>
-            <sparkle:shortVersionString>0.9.5</sparkle:shortVersionString>
+            <sparkle:version>0096</sparkle:version>
+            <sparkle:shortVersionString>0.9.6</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
             <description xml:lang="en"><![CDATA[
+			<h3>What's new in Silica 0.9.6</h3>
+			<ul>
+				<li>Simplify the Swift code and fix long-standing faults</li>
+			</ul>
 			<h3>What's new in Silica 0.9.5</h3>
 			<ul>
 				<li>Ported commits from <a href="https://github.com/dqhieu/Silica" target="_blank">dqhieu/Silica</a></li>
@@ -112,9 +116,9 @@
 			</ul>
 			]]></description>
             <enclosure 
-            url="https://github.com/perez987/Silica/releases/download/v0.9.5/Silica.0.9.5.dmg" 
+            url="https://github.com/perez987/Silica/releases/download/v0.9.6/Silica.0.9.6.dmg" 
             type="application/octet-stream" 
-            sparkle:edSignature="ZoakA4m+oqUvRne70NbyZzHVFhZMiZ+aBkt4NFRYFn8r5uZckvM6IlXiUFe0rskzLDtSEjYrpSgEMG5F6+ZZBg==" length="8921982"/>
+            sparkle:edSignature="lK5lHXanuNBjU/+nlWjLgyn1eMAJjP4nvHH4mTZ+go3MXu2vK9V6DrXiR0kPvjn+An+PmfjiFgexTDsADZmCDg==" length="8920487"/>
         </item>
     </channel>
 </rss>
