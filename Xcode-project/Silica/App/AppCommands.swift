@@ -130,13 +130,23 @@ struct AppCommands: Commands {
         CommandGroup(replacing: .sidebar) {
             Button(
                 workspace?.isSidebarVisible == false
-                    ? String(localized: "Show Sidebar")
-                    : String(localized: "Hide Sidebar")
+                    ? String(localized: "Show Left Sidebar")
+                    : String(localized: "Hide Left Sidebar")
             ) {
                 workspace?.toggleSidebar()
             }
             .keyboardShortcut("s", modifiers: [.control, .command])
             .disabled(workspace?.isStandalone != false)
+
+            Button(
+                workspace?.isRightSidebarVisible == true
+                    ? String(localized: "Hide Right Sidebar")
+                    : String(localized: "Show Right Sidebar")
+            ) {
+                workspace?.toggleRightSidebar()
+            }
+            .keyboardShortcut("b", modifiers: [.command, .option])
+            .disabled(workspace == nil)
 
             // ⇧⌘E, ⇧⌘F and ⇧⌘S are also handled by KeyWorkspace.installKeyboardShortcuts().
             Button("Explorer") { workspace?.showExplorer() }
@@ -147,6 +157,9 @@ struct AppCommands: Commands {
                 .keyboardShortcut("f", modifiers: [.command, .shift])
                 .disabled(workspace?.isStandalone != false)
 
+            Button("Replace in Project") { workspace?.showReplace() }
+                .disabled(workspace?.isStandalone != false)
+
             Button("Filter Files") { workspace?.focusTreeFilter() }
                 .keyboardShortcut("j", modifiers: [.command, .option])
                 .disabled(workspace?.isStandalone != false)
@@ -154,6 +167,14 @@ struct AppCommands: Commands {
             Button("Refresh Explorer") { workspace?.refresh() }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
                 .disabled(workspace?.isStandalone != false)
+
+            Divider()
+
+            Button("Outline") { workspace?.showRightSidebar(.outline) }
+                .disabled(workspace == nil)
+
+            Button("File Info") { workspace?.showRightSidebar(.info) }
+                .disabled(workspace == nil)
 
             Divider()
 
@@ -173,10 +194,23 @@ struct AppCommands: Commands {
 
             // ⇧⌘V itself is handled by KeyWorkspace.installKeyboardShortcuts().
             Button(previewToggleTitle) {
-                workspace?.activeBuffer?.togglePreview()
+                workspace?.togglePreview()
             }
             .keyboardShortcut("v", modifiers: [.command, .shift])
             .disabled(workspace?.activeBuffer?.previewFormat == nil)
+
+            // ⌥⇧⌘V is handled there too.
+            Toggle(
+                "Editor and Preview Side by Side",
+                isOn: Binding(
+                    get: { workspace?.activeBuffer?.viewMode == .sideBySide },
+                    set: { _ in workspace?.toggleSideBySidePreview() }
+                )
+            )
+            .keyboardShortcut("v", modifiers: [.command, .option, .shift])
+            .disabled(
+                workspace?.activeBuffer?.previewFormat?.allowsSideBySide != true
+            )
 
             Divider()
 
@@ -230,7 +264,18 @@ struct AppCommands: Commands {
                 .keyboardShortcut("0")
                 .disabled(settings.isDefaultFontSize)
         }
+    }
+}
 
+/// The Editor menu, apart from `AppCommands`: that one goes on every scene that needs its
+/// items in place of the standard ones, while a `CommandMenu` shows up once for each scene
+/// it is added to.
+struct EditorCommands: Commands {
+    /// See `AppCommands`.
+    @ObservedObject private var keyWorkspace = KeyWorkspace.shared
+    private var workspace: WorkspaceModel? { keyWorkspace.current }
+
+    var body: some Commands {
         CommandMenu("Editor") {
             let hasText = workspace?.activeBuffer?.textController != nil
 

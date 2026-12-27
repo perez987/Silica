@@ -31,11 +31,14 @@ Silica needs macOS 15 or later. The Liquid Glass look needs macOS 26; earlier ve
 ## Features
 
 - **Projects.** Open a folder to get a window with a file tree and Finder folder icons. Files and folders your `.gitignore` excludes are dimmed, and the tree updates as files change on disk. Create, rename and move files to the Trash, drag files and folders (including the project icon beside its name) to other apps, filter the tree as you type, and reveal a tab's file from its menu.
-- **Quick Open and project search.** Jump to any file with fuzzy matching, or search the text of every file in the project.
+- **Quick Open and project search.** Jump to any file with fuzzy matching, or search the text of every file in the project and replace it, one match, one file or the whole project at a time.
+- **Arrow keys in the file tree.** Move the selection through files and folders to look at each file in a single tab, which stays only if you click or edit it.
 - **Syntax highlighting** for 27 languages, including Swift, JavaScript, TypeScript, Python, Go, Rust, C, C++, Java, Kotlin, Dart, HTML, CSS, JSON, YAML, Markdown and diff files.
 - **Nine color themes**, each with a light and a dark palette: Atom One, GitHub,
   Xcode, Solarized, Catppuccin, Gruvbox, Tokyo Night, Rosé Pine and Dracula.
-- **Markdown preview**, with highlighted code blocks.
+- **Markdown preview**, with highlighted code blocks, in place of the source or side by side with it, the two scrolling together. Silica remembers your last choice when you open another Markdown file.
+- **Outline and file info.** A sidebar on the right lists a Markdown file's headings or a source file's types and functions; click one to go to it. It also shows a file's size, dates, Finder tags, permissions, encoding, and its lines, words and characters.
+- **Code folding.** Fold and unfold blocks from the ribbon beside the line numbers.
 - **CSV and TSV preview**, with a table view.
 - **HTML preview**, including unsaved edits, project assets and page scripts.
 - **PDF viewing**, including password-protected files.
@@ -58,7 +61,9 @@ Silica needs macOS 15 or later. The Liquid Glass look needs macOS 26; earlier ve
 | ⌥⌘J          | Filter files in the tree                  |
 | ⌘L           | Go to Line                                |
 | ⇧⌘V          | Toggle Markdown, CSV, TSV or HTML preview  |
-| ⌃⌘S          | Show or hide the sidebar                  |
+| ⌥⇧⌘V         | Show a Markdown file and its preview side by side |
+| ⌃⌘S          | Show or hide the left sidebar             |
+| ⌥⌘B          | Show or hide the right sidebar            |
 | ⌃`           | Show or focus the terminal; hide it when focused |
 | ⌃⇧`          | New terminal                              |
 | ⌘K           | Clear the focused terminal                |

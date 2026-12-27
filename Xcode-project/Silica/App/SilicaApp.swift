@@ -51,6 +51,8 @@ struct SilicaApp: App {
         .commands {
             TextEditingCommands()
             AppCommands()
+            // Only here; see EditorCommands.
+            EditorCommands()
         }
 
         WindowGroup("Untitled", id: WindowID.untitled, for: UUID.self) { _ in

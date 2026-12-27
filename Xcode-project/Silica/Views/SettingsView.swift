@@ -167,6 +167,13 @@ private struct GeneralSettingsPane: View {
                     "Keep parent folders in view while scrolling the file tree",
                     isOn: $settings.pinsParentFolders
                 )
+                Toggle(
+                    "Expand folders when the arrow keys reach them in the file tree",
+                    isOn: $settings.expandsFoldersWithArrowKeys
+                )
+                .help(
+                    "Also moves the keyboard to the editor when the arrow keys reach a file. When this is off, → and ← expand and collapse the selected folder, and the keyboard stays in the tree."
+                )
             }
 
             Section {
@@ -340,9 +347,23 @@ private struct EditorSettingsPane: View {
         Form {
             Section("Display") {
                 Toggle("Show line numbers", isOn: $settings.showsLineNumbers)
+                Toggle(
+                    "Show code folding ribbon",
+                    isOn: $settings.showsFoldingRibbon
+                )
                 Toggle("Show indent guides", isOn: $settings.showsIndentGuides)
                 Toggle("Show minimap", isOn: $settings.showsMinimap)
                 Toggle("Wrap long lines", isOn: $settings.wrapsLines)
+            }
+
+            Section("Markdown") {
+                Picker(
+                    "Show editor and preview",
+                    selection: $settings.stacksSideBySidePreview
+                ) {
+                    Text("Side by side").tag(false)
+                    Text("One above the other").tag(true)
+                }
             }
 
             Section {
@@ -370,7 +391,7 @@ private struct EditorSettingsPane: View {
 extension View {
     /// The capsule tabs treatment macOS 27 gives a picker, or plain segments before it.
     @ViewBuilder
-    fileprivate func tabsPickerStyle() -> some View {
+    func tabsPickerStyle() -> some View {
         #if !SILICA_MACOS_26_SDK
             if #available(macOS 27.0, *) {
                 pickerStyle(.tabs)

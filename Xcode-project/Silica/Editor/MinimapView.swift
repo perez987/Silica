@@ -4,7 +4,7 @@ import AppKit
 /// VS Code: each character is a small block in its syntax color, the lines on screen
 /// sit under a translucent slider, and the cursor's line is marked in the accent color.
 ///
-/// Logical lines are drawn (a wrapped line is one row). When the file is taller than
+/// Logical lines are drawn (a wrapped line is one row), without the folded ones. When the file is taller than
 /// the minimap, the minimap scrolls in proportion to the editor so the slider always
 /// stays in view. Click to jump to a spot (it's centered), drag the slider to scroll,
 /// and scroll the wheel over it as over the text.
@@ -89,7 +89,8 @@ final class MinimapView: NSView {
 
     /// Where things sit for the current scroll position, in this view's coordinates.
     private struct Metrics {
-        var lineCount: Int
+        var lines: VisibleLines
+        var rowCount: Int { lines.rowCount }
         /// How far the minimap's rows are scrolled up.
         var offset: CGFloat
         var slider: NSRect
@@ -99,11 +100,16 @@ final class MinimapView: NSView {
 
     private func metrics() -> Metrics? {
         guard let controller else { return nil }
-        let lineCount = controller.lineCount
-        let contentHeight = CGFloat(lineCount) * rowHeight
-        let visibleLines = controller.visibleLineRange()
-        let sliderTop = CGFloat(visibleLines.lowerBound - 1) * rowHeight
-        let sliderHeight = max(CGFloat(visibleLines.count) * rowHeight, 8)
+        let lines = controller.visibleLines
+        let contentHeight = CGFloat(lines.rowCount) * rowHeight
+        let onScreen = controller.visibleLineRange()
+        let firstRow = lines.row(ofLine: onScreen.lowerBound)
+        let sliderTop = CGFloat(firstRow) * rowHeight
+        let sliderHeight = max(
+            CGFloat(lines.row(ofLine: onScreen.upperBound) - firstRow + 1)
+                * rowHeight,
+            8
+        )
 
         // Scroll the rows by the editor's scroll fraction, but keep the slider in view:
         // at the top it starts at 0, at the bottom the last row meets the bottom edge.
@@ -122,7 +128,7 @@ final class MinimapView: NSView {
         )
         let track = max(0, min(contentHeight, bounds.height) - sliderHeight)
         return Metrics(
-            lineCount: lineCount,
+            lines: lines,
             offset: offset,
             slider: slider,
             track: track
@@ -164,20 +170,24 @@ final class MinimapView: NSView {
         guard let controller else { return }
         let selection = controller.textView.selectedRange()
         let accent = NSColor.controlAccentColor
-        let cursorLine = controller.lineNumber(at: selection.location)
+        let cursorRow = metrics.lines.row(
+            ofLine: controller.lineNumber(at: selection.location)
+        )
 
         if selection.length > 0 {
-            let lastLine = controller.lineNumber(
-                at: max(selection.location, NSMaxRange(selection) - 1)
+            let lastRow = metrics.lines.row(
+                ofLine: controller.lineNumber(
+                    at: max(selection.location, NSMaxRange(selection) - 1)
+                )
             )
-            let top = CGFloat(cursorLine - 1) * rowHeight - metrics.offset
-            let height = CGFloat(lastLine - cursorLine + 1) * rowHeight
+            let top = CGFloat(cursorRow) * rowHeight - metrics.offset
+            let height = CGFloat(lastRow - cursorRow + 1) * rowHeight
             context.setFillColor(accent.withAlphaComponent(0.25).cgColor)
             context.fill(
                 NSRect(x: 0, y: top, width: bounds.width, height: height)
             )
         } else {
-            let top = CGFloat(cursorLine - 1) * rowHeight - metrics.offset
+            let top = CGFloat(cursorRow) * rowHeight - metrics.offset
             context.setFillColor(accent.withAlphaComponent(0.6).cgColor)
             context.fill(
                 NSRect(x: 0, y: top, width: bounds.width, height: rowHeight)
@@ -205,7 +215,7 @@ final class MinimapView: NSView {
             Int((metrics.offset + dirtyRect.minY) / rowHeight)
         )
         let lastRow = min(
-            metrics.lineCount - 1,
+            metrics.rowCount - 1,
             Int((metrics.offset + dirtyRect.maxY) / rowHeight)
         )
         guard firstRow <= lastRow else { return }
@@ -228,7 +238,9 @@ final class MinimapView: NSView {
         var color = SyntaxTheme.plain
 
         for row in firstRow...lastRow {
-            let start = controller.offset(ofLine: row + 1)
+            let start = controller.offset(
+                ofLine: metrics.lines.line(atRow: row)
+            )
             guard start < length else { break }
             let y =
                 CGFloat(row) * rowHeight - metrics.offset
@@ -323,8 +335,12 @@ final class MinimapView: NSView {
         let point = convert(event.locationInWindow, from: nil)
         // Off the slider, jump there first, then let the same press drag from the new spot.
         if !metrics.slider.contains(point) {
-            let line = Int((point.y + metrics.offset) / rowHeight) + 1
-            controller.center(line: min(max(line, 1), metrics.lineCount))
+            let row = Int((point.y + metrics.offset) / rowHeight)
+            controller.center(
+                line: metrics.lines.line(
+                    atRow: min(max(row, 0), metrics.rowCount - 1)
+                )
+            )
         }
         drag = (point.y, controller.scrollY)
     }

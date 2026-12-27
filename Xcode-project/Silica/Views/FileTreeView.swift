@@ -7,6 +7,9 @@ struct FileTreeView: View {
     @State private var pinnedFolders = PinnedFolderTracker()
     @State private var draggedURL: URL?
     @State private var isRestoringSelection = false
+    /// How the list came to make the selection change that's about to be handled;
+    /// `nil` for one made elsewhere.
+    @State private var listSelectionSource: WorkspaceModel.SelectionSource?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -37,6 +40,8 @@ struct FileTreeView: View {
             }
         }
         .onChange(of: workspace.selection) { old, new in
+            let source = listSelectionSource ?? .elsewhere
+            listSelectionSource = nil
             if let dragged = draggedURL {
                 draggedURL = nil
                 if new == dragged {
@@ -49,7 +54,7 @@ struct FileTreeView: View {
                 isRestoringSelection = false
                 return
             }
-            workspace.handleSelectionChange()
+            workspace.handleSelectionChange(from: source)
         }
         .onChange(of: EditorSettings.shared.sidebarFontSize) {
             pinnedFolders.scheduleUpdate()
@@ -75,7 +80,7 @@ struct FileTreeView: View {
                 } label: {
                     Image(systemName: "rectangle.compress.vertical")
                 }
-                .help("Collapse Folders")
+                .hint(String(localized: "Collapse Folders"))
             }
 
             // Last, so it stays in place when the Collapse button hides in search mode.
@@ -92,7 +97,7 @@ struct FileTreeView: View {
                             ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)
                     )
             }
-            .help(
+            .hint(
                 workspace.sidebarMode == .search
                     ? String(localized: "Show Explorer (⇧⌘E)")
                     : String(localized: "Find in Project (⇧⌘F)")
@@ -112,10 +117,25 @@ struct FileTreeView: View {
     /// selection highlight from 10pt to the card inset (6pt) from the window's edge.
     static let listLeadingOutset: CGFloat = 4
 
+    /// The selection as the list changes it, which it does while it handles the key or
+    /// the click: the only time to tell one from the other. Changes made elsewhere
+    /// (a tab was selected, a new folder revealed) don't come through here.
+    private var listSelection: Binding<URL?> {
+        Binding(
+            get: { workspace.selection },
+            set: { url in
+                guard url != workspace.selection else { return }
+                listSelectionSource =
+                    NSApp.currentEvent?.type == .keyDown ? .keyboard : .click
+                workspace.selection = url
+            }
+        )
+    }
+
     private var tree: some View {
         let rows = visibleRows()
         return ScrollViewReader { proxy in
-            List(selection: $workspace.selection) {
+            List(selection: listSelection) {
                 if rows.isEmpty {
                     Text(
                         workspace.isFilteringTree
@@ -230,7 +250,8 @@ struct FileTreeView: View {
                     onInteraction: { draggedURL = nil },
                     onDragStart: { url in
                         draggedURL = workspace.selection == url ? nil : url
-                    }
+                    },
+                    onClick: { url in workspace.treeRowWasClicked(url) }
                 )
             )
             .overlay(alignment: .top) {
@@ -364,7 +385,7 @@ private struct ProjectTitle: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .font(.headline)
-                .help(workspace.rootURL.path(percentEncoded: false))
+                .hint(workspace.rootURL.path(percentEncoded: false))
         }
         .onHover { hovering in
             withAnimation(.easeInOut(duration: 0.15)) { isHovering = hovering }
@@ -588,7 +609,7 @@ private struct TreeFilterField: View {
                 Text(result.matchCount.formatted())
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
-                    .help(
+                    .hint(
                         result.matchCount == 1
                             ? String(localized: "1 matching file")
                             : String(
@@ -605,7 +626,7 @@ private struct TreeFilterField: View {
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
-                .help("Clear Filter")
+                .hint(String(localized: "Clear Filter"))
             }
         }
         .padding(.horizontal, 10)
@@ -620,6 +641,8 @@ private struct FileTreeDragSource: NSViewRepresentable {
     let isEnabled: Bool
     let onInteraction: () -> Void
     let onDragStart: (URL) -> Void
+    /// A file or folder was clicked with no modifier.
+    let onClick: (URL) -> Void
 
     func makeNSView(context: Context) -> SourceView { SourceView() }
 
@@ -628,6 +651,7 @@ private struct FileTreeDragSource: NSViewRepresentable {
         view.isEnabled = isEnabled
         view.onInteraction = onInteraction
         view.onDragStart = onDragStart
+        view.onClick = onClick
     }
 
     static func dismantleNSView(_ view: SourceView, coordinator: ()) {
@@ -639,6 +663,7 @@ private struct FileTreeDragSource: NSViewRepresentable {
         var isEnabled = true
         var onInteraction: () -> Void = {}
         var onDragStart: (URL) -> Void = { _ in }
+        var onClick: (URL) -> Void = { _ in }
         private var monitor: Any?
         private var press: Press?
         private var draggedPress: Press?
@@ -688,6 +713,15 @@ private struct FileTreeDragSource: NSViewRepresentable {
                 self.press = nil
                 startDrag(press, with: event)
                 return nil
+            case .leftMouseUp:
+                if let press,
+                    press.event.modifierFlags.isDisjoint(
+                        with: [.command, .shift, .option, .control]
+                    )
+                {
+                    onClick(press.url)
+                }
+                press = nil
             default:
                 press = nil
             }
@@ -855,7 +889,7 @@ private struct FileNodeRow: View {
                 Circle()
                     .fill(.primary.opacity(0.6))
                     .frame(width: 7, height: 7)
-                    .help("Unsaved changes")
+                    .hint(String(localized: "Unsaved changes"))
             }
         }
         .padding(.leading, Self.leadingPadding(depth: depth))
@@ -884,6 +918,11 @@ private struct FileNodeRow: View {
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .hint(
+                isOpen
+                    ? String(localized: "Collapse Folder")
+                    : String(localized: "Expand Folder")
+            )
             // The filter decides what's shown while it's on.
             .disabled(workspace.isFilteringTree)
         } else {

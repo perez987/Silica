@@ -6,7 +6,7 @@ extension Notification.Name {
         "EditorFontSizeDidChange"
     )
     static let editorWrapDidChange = Notification.Name("EditorWrapDidChange")
-    /// Font, tab width, line numbers, indent guides or the minimap changed.
+    /// Font, tab width, line numbers, the folding ribbon, indent guides or the minimap changed.
     static let editorSettingsDidChange = Notification.Name(
         "EditorSettingsDidChange"
     )
@@ -34,8 +34,13 @@ final class EditorSettings {
         static let tabWidth = "editorTabWidth"
         static let indentsWithTabs = "editorIndentsWithTabs"
         static let showsLineNumbers = "editorShowsLineNumbers"
+        static let showsFoldingRibbon = "editorShowsFoldingRibbon"
         static let showsIndentGuides = "editorShowsIndentGuides"
         static let showsMinimap = "editorShowsMinimap"
+        static let markdownViewMode = "editorMarkdownViewMode"
+        /// Before side by side, when the choice was only between source and preview.
+        static let previewsMarkdown = "editorPreviewsMarkdown"
+        static let stacksSideBySidePreview = "editorStacksSideBySidePreview"
         static let syntaxTheme = "syntaxTheme"
         static let appearance = "appearance"
         static let windowStyle = "windowStyle"
@@ -43,6 +48,8 @@ final class EditorSettings {
         static let showsWelcomeAtLaunch = "showsWelcomeAtLaunch"
         static let restoresTabs = "restoresOpenTabs"
         static let pinsParentFolders = "fileTreePinsParentFolders"
+        static let expandsFoldersWithArrowKeys =
+            "fileTreeExpandsFoldersWithArrowKeys"
     }
 
     /// Font size of the editor text; the line-number gutter scales with it.
@@ -133,6 +140,23 @@ final class EditorSettings {
         }
     }
 
+    /// A strip beside the text that shows its blocks, and folds them when clicked.
+    /// Off, nothing is folded.
+    var showsFoldingRibbon: Bool {
+        didSet {
+            guard showsFoldingRibbon != oldValue else { return }
+            store(
+                showsFoldingRibbon,
+                Key.showsFoldingRibbon,
+                isDefault: showsFoldingRibbon
+            )
+            NotificationCenter.default.post(
+                name: .editorSettingsDidChange,
+                object: self
+            )
+        }
+    }
+
     var showsIndentGuides: Bool {
         didSet {
             guard showsIndentGuides != oldValue else { return }
@@ -156,6 +180,31 @@ final class EditorSettings {
             NotificationCenter.default.post(
                 name: .editorSettingsDidChange,
                 object: self
+            )
+        }
+    }
+
+    /// The last explicit choice of source, preview or both for Markdown.
+    var markdownViewMode: EditorBuffer.ViewMode {
+        didSet {
+            guard markdownViewMode != oldValue else { return }
+            store(
+                markdownViewMode.rawValue,
+                Key.markdownViewMode,
+                isDefault: markdownViewMode == .source
+            )
+            UserDefaults.standard.removeObject(forKey: Key.previewsMarkdown)
+        }
+    }
+
+    /// The preview shown along with the editor goes under it, not to its right.
+    var stacksSideBySidePreview: Bool {
+        didSet {
+            guard stacksSideBySidePreview != oldValue else { return }
+            store(
+                stacksSideBySidePreview,
+                Key.stacksSideBySidePreview,
+                isDefault: !stacksSideBySidePreview
             )
         }
     }
@@ -253,6 +302,20 @@ final class EditorSettings {
         }
     }
 
+    /// Moving to a row of the file tree with the arrow keys does what clicking it
+    /// does: a folder expands or collapses, and a file takes the keyboard. Off, only
+    /// ← and → expand and collapse folders, and the keyboard stays in the tree.
+    var expandsFoldersWithArrowKeys: Bool {
+        didSet {
+            guard expandsFoldersWithArrowKeys != oldValue else { return }
+            store(
+                expandsFoldersWithArrowKeys,
+                Key.expandsFoldersWithArrowKeys,
+                isDefault: !expandsFoldersWithArrowKeys
+            )
+        }
+    }
+
     var canIncreaseFontSize: Bool { fontSize < Self.fontSizeRange.upperBound }
     var canDecreaseFontSize: Bool { fontSize > Self.fontSizeRange.lowerBound }
     var isDefaultFontSize: Bool { fontSize == Self.defaultFontSize }
@@ -278,9 +341,20 @@ final class EditorSettings {
         indentsWithTabs = defaults.bool(forKey: Key.indentsWithTabs)
         showsLineNumbers =
             defaults.object(forKey: Key.showsLineNumbers) as? Bool ?? true
+        showsFoldingRibbon =
+            defaults.object(forKey: Key.showsFoldingRibbon) as? Bool ?? true
         showsIndentGuides =
             defaults.object(forKey: Key.showsIndentGuides) as? Bool ?? true
         showsMinimap = defaults.bool(forKey: Key.showsMinimap)
+        markdownViewMode =
+            defaults.string(forKey: Key.markdownViewMode).flatMap(
+                EditorBuffer.ViewMode.init(rawValue:)
+            )
+            ?? (defaults.bool(forKey: Key.previewsMarkdown)
+                ? .preview : .source)
+        stacksSideBySidePreview = defaults.bool(
+            forKey: Key.stacksSideBySidePreview
+        )
         syntaxTheme =
             defaults.string(forKey: Key.syntaxTheme).flatMap(
                 SyntaxTheme.init(rawValue:)
@@ -303,6 +377,9 @@ final class EditorSettings {
             defaults.object(forKey: Key.restoresTabs) as? Bool ?? true
         pinsParentFolders =
             defaults.object(forKey: Key.pinsParentFolders) as? Bool ?? true
+        expandsFoldersWithArrowKeys = defaults.bool(
+            forKey: Key.expandsFoldersWithArrowKeys
+        )
     }
 
     private func store(_ value: Any?, _ key: String, isDefault: Bool) {

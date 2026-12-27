@@ -22,7 +22,7 @@ final class KeyWorkspace: ObservableObject {
         }
     }
 
-    /// ⇧⌘ shortcuts for the key workspace, handled here as well as in the menus
+    /// ⇧⌘ shortcuts (and ⌥⇧⌘V) for the key workspace, handled here as well as in the menus
     /// because menu items bound to ⇧⌘ + a letter didn't reliably win over the plain
     /// ⌘ + letter items (⇧⌘V lost to Paste, ⇧⌘F to Find).
     func installKeyboardShortcuts() {
@@ -46,17 +46,26 @@ final class KeyWorkspace: ObservableObject {
                 workspace.quickOpen.query += characters
                 return nil
             }
-            guard flags == [.command, .shift], let workspace = self?.current,
+            guard flags.subtracting(.option) == [.command, .shift],
+                let workspace = self?.current,
                 // Not while a sheet or alert is up.
                 event.window?.attachedSheet == nil, NSApp.modalWindow == nil,
                 let key = event.charactersIgnoringModifiers?.lowercased()
             else { return event }
+            if flags.contains(.option) {
+                guard key == "v",
+                    workspace.activeBuffer?.previewFormat?.allowsSideBySide
+                        == true
+                else { return event }
+                workspace.toggleSideBySidePreview()
+                return nil
+            }
             switch key {
             case "v":
-                guard let buffer = workspace.activeBuffer,
-                    buffer.previewFormat != nil
-                else { return event }
-                buffer.togglePreview()
+                guard workspace.activeBuffer?.previewFormat != nil else {
+                    return event
+                }
+                workspace.togglePreview()
             case "f":
                 guard !workspace.isStandalone else { return event }
                 workspace.showSearch()

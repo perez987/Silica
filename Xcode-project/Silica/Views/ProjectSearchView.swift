@@ -1,33 +1,96 @@
 import SwiftUI
 
 /// Find in Project in the sidebar: a search field, then matches grouped by file.
-/// Selecting a match opens the file with the match selected.
+/// Selecting a match opens the file with the match selected. The arrow beside the
+/// field shows another one, for what to replace the matches with.
 struct ProjectSearchView: View {
     let workspace: WorkspaceModel
     @Bindable var model: ProjectSearchModel
-    @FocusState private var isFieldFocused: Bool
+    private enum Field { case query, replacement }
+    @FocusState private var focusedField: Field?
     @State private var selection: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            field
-                .padding(.horizontal, 10)
+            HStack(alignment: .top, spacing: 2) {
+                replaceToggle
+                VStack(spacing: 6) {
+                    field
+                    if model.showsReplace { replaceField }
+                }
+            }
+            .padding(.leading, 4)
+            .padding(.trailing, 10)
             summary
                 .padding(.horizontal, 14)
             results
         }
         .padding(.top, 2)
-        .onAppear { isFieldFocused = true }
-        .onChange(of: model.focusRequest) { isFieldFocused = true }
+        .onAppear { focusedField = .query }
+        .onChange(of: model.focusRequest) { focusedField = .query }
+    }
+
+    private var replaceToggle: some View {
+        Button {
+            model.showsReplace.toggle()
+            // On to what's missing: something to search for comes first.
+            focusedField =
+                model.showsReplace && !model.query.isEmpty
+                ? .replacement : .query
+        } label: {
+            Image(systemName: "chevron.right")
+                .font(.system(size: 8, weight: .bold))
+                .foregroundStyle(.secondary)
+                .rotationEffect(.degrees(model.showsReplace ? 90 : 0))
+                .frame(width: 14, height: 28)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .hint(replaceToggleTitle)
+        .accessibilityLabel(replaceToggleTitle)
+    }
+
+    private var replaceToggleTitle: String {
+        model.showsReplace
+            ? String(localized: "Hide Replace")
+            : String(localized: "Show Replace")
+    }
+
+    private var replaceField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "arrow.2.squarepath")
+                .foregroundStyle(.secondary)
+                // As wide as the search field's, so the text of the two lines up.
+                .font(.system(size: 11))
+                .frame(width: 14)
+            TextField("Replace", text: $model.replacement)
+                .textFieldStyle(.plain)
+                .focused($focusedField, equals: .replacement)
+                .onSubmit { workspace.replaceAllInProject() }
+                .onKeyPress(.escape) {
+                    model.showsReplace = false
+                    focusedField = .query
+                    return .handled
+                }
+                .frame(minHeight: 18)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous).fill(
+                .primary.opacity(0.07)
+            )
+        )
     }
 
     private var field: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
+                .frame(width: 14)
             TextField("Search", text: $model.query)
                 .textFieldStyle(.plain)
-                .focused($isFieldFocused)
+                .focused($focusedField, equals: .query)
                 .onKeyPress(.escape) {
                     if model.query.isEmpty {
                         workspace.showExplorer()
@@ -55,7 +118,7 @@ struct ProjectSearchView: View {
                     }
             }
             .buttonStyle(.plain)
-            .help(
+            .hint(
                 model.isCaseSensitive
                     ? String(localized: "Match Case: On")
                     : String(localized: "Match Case: Off")
@@ -70,36 +133,52 @@ struct ProjectSearchView: View {
         )
     }
 
+    /// What was found, and the button that replaces all of it.
     @ViewBuilder
     private var summary: some View {
-        if model.isSearching {
+        if model.showsReplace, !model.query.isEmpty {
+            HStack(spacing: 6) {
+                status
+                Spacer(minLength: 0)
+                Button("Replace All") { workspace.replaceAllInProject() }
+                    .controlSize(.small)
+                    .fixedSize()
+                    .disabled(model.replaceAllRequest == nil)
+                    .hint(
+                        String(localized: "Replace every match in the project")
+                    )
+            }
+        } else {
+            status
+        }
+    }
+
+    @ViewBuilder
+    private var status: some View {
+        if model.isReplacing || model.isSearching && model.notice == nil {
             HStack(spacing: 6) {
                 ProgressView().controlSize(.mini)
-                Text("Searching…")
+                Text(
+                    model.isReplacing
+                        ? String(localized: "Replacing…")
+                        : String(localized: "Searching…")
+                )
             }
             .font(.caption)
             .foregroundStyle(.secondary)
         } else if !model.query.isEmpty {
             Group {
-                if model.matchCount == 0 {
+                if let notice = model.notice {
+                    Text(notice)
+                } else if model.matchCount == 0 {
                     Text("No results")
                 } else {
-                    let results =
-                        model.matchCount == 1
-                        ? String(localized: "1 result")
-                        : String(
-                            localized: "\(model.matchCount.formatted()) results"
-                        )
-                    let files =
-                        model.results.count == 1
-                        ? String(localized: "1 file")
-                        : String(
-                            localized:
-                                "\(model.results.count.formatted()) files"
-                        )
-                    let summary = String(localized: "\(results) in \(files)")
+                    let found = ProjectReplace.found(
+                        matchCount: model.matchCount,
+                        fileCount: model.results.count
+                    )
                     Text(
-                        summary
+                        found
                             + (model.isTruncated
                                 ? String(
                                     localized:
@@ -118,7 +197,12 @@ struct ProjectSearchView: View {
             ForEach(model.results) { file in
                 FileHeaderRow(
                     file: file,
-                    isCollapsed: model.collapsedFiles.contains(file.url)
+                    isCollapsed: model.collapsedFiles.contains(file.url),
+                    replace: model.showsReplace
+                        ? {
+                            selection = nil
+                            workspace.replaceSearchMatches(in: file.url)
+                        } : nil
                 ) {
                     if model.collapsedFiles.contains(file.url) {
                         model.collapsedFiles.remove(file.url)
@@ -129,8 +213,20 @@ struct ProjectSearchView: View {
                 .tag(file.id)
                 if !model.collapsedFiles.contains(file.url) {
                     ForEach(file.matches) { match in
-                        MatchRow(match: match)
-                            .tag(match.id)
+                        MatchRow(
+                            match: match,
+                            replace: model.showsReplace
+                                ? {
+                                    // The next match takes this one's place in the list, and
+                                    // wouldn't open when clicked if it were selected already.
+                                    selection = nil
+                                    workspace.replaceSearchMatch(
+                                        match,
+                                        in: file.url
+                                    )
+                                } : nil
+                        )
+                        .tag(match.id)
                     }
                 }
             }
@@ -158,7 +254,10 @@ struct ProjectSearchView: View {
 private struct FileHeaderRow: View {
     let file: SearchFileResult
     let isCollapsed: Bool
+    /// `nil` while the Replace field is hidden.
+    let replace: (() -> Void)?
     let toggle: () -> Void
+    @State private var isHovered = false
 
     var body: some View {
         HStack(spacing: 4) {
@@ -171,6 +270,11 @@ private struct FileHeaderRow: View {
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .hint(
+                isCollapsed
+                    ? String(localized: "Show Matches")
+                    : String(localized: "Hide Matches")
+            )
             FileIcon(
                 url: file.url,
                 width: EditorSettings.shared.sidebarIconWidth
@@ -194,22 +298,72 @@ private struct FileHeaderRow: View {
                 .padding(.horizontal, 6)
                 .padding(.vertical, 1)
                 .background(Capsule().fill(.primary.opacity(0.08)))
+            if let replace {
+                ReplaceButton(
+                    title: String(
+                        localized:
+                            "Replace All in “\(file.url.lastPathComponent)”"
+                    ),
+                    isHovered: isHovered,
+                    action: replace
+                )
+            }
         }
         .font(.system(size: EditorSettings.shared.sidebarFontSize))
+        .contentShape(.rect)
+        .onHover { isHovered = $0 }
+    }
+}
+
+/// Replaces a row's matches. Always there, faint until the pointer is on the row, as
+/// the buttons in the Changes list are, so the keyboard and VoiceOver can reach it.
+private struct ReplaceButton: View {
+    let title: String
+    let isHovered: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "arrow.2.squarepath")
+                .font(.system(size: 10, weight: .semibold))
+                .frame(width: 18, height: 16)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(
+            isHovered ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary)
+        )
+        .hint(title)
+        .accessibilityLabel(title)
     }
 }
 
 private struct MatchRow: View {
     let match: SearchMatch
+    /// `nil` while the Replace field is hidden.
+    let replace: (() -> Void)?
+    @State private var isHovered = false
 
     var body: some View {
-        Text(highlighted)
-            .lineLimit(1)
-            .truncationMode(.tail)
-            // A point larger than the file names, as `.callout` is at the default size.
-            .font(.system(size: EditorSettings.shared.sidebarFontSize + 1))
-            .padding(.leading, 16 + EditorSettings.shared.sidebarIconWidth)
-            .help("Line \(match.line)")
+        HStack(spacing: 4) {
+            Text(highlighted)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                // A point larger than the file names, as `.callout` is at the default size.
+                .font(.system(size: EditorSettings.shared.sidebarFontSize + 1))
+                .hint(String(localized: "Line \(match.line)"))
+            if let replace {
+                Spacer(minLength: 4)
+                ReplaceButton(
+                    title: String(localized: "Replace on Line \(match.line)"),
+                    isHovered: isHovered,
+                    action: replace
+                )
+            }
+        }
+        .padding(.leading, 16 + EditorSettings.shared.sidebarIconWidth)
+        .contentShape(.rect)
+        .onHover { isHovered = $0 }
     }
 
     /// The line with the match in bold on a soft accent background.

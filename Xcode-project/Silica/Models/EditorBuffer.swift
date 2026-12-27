@@ -25,13 +25,27 @@ final class EditorBuffer: Identifiable {
     let isUntitled: Bool
     private(set) var encoding: String.Encoding
 
-    var isDirty = false
+    var isDirty = false {
+        didSet { if isDirty, !oldValue { onEdit?() } }
+    }
+    /// Called when a file without unsaved edits gets some.
+    @ObservationIgnored var onEdit: (() -> Void)?
     /// The file was deleted or moved away after it was opened. The tab keeps its
     /// text; saving writes the file again.
     private(set) var isMissingOnDisk = false
     /// The file on disk as Silica last read or wrote it, to tell when another app
     /// changes it.
-    @ObservationIgnored private var diskSnapshot: DiskSnapshot?
+    @ObservationIgnored private var diskSnapshot: DiskSnapshot? {
+        didSet { diskRevision &+= 1 }
+    }
+    /// Goes up whenever the file on disk is read or written again, for what is
+    /// worked out from the file there and has to be worked out again.
+    private(set) var diskRevision = 0
+    /// Goes up with every edit to the text, for what is worked out from the text
+    /// and shouldn't be worked out again when only the cursor has moved.
+    private(set) var textRevision = 0
+    /// The outline's items whose insides are hidden, by their `id`.
+    var collapsedOutlineItems: Set<String> = []
 
     /// Where the cursor is, for the status bar.
     struct CursorStatus: Equatable {
@@ -46,7 +60,17 @@ final class EditorBuffer: Identifiable {
     /// Markdown, CSV, TSV and HTML files can switch between source and preview;
     /// `nil` for every other kind of file.
     private(set) var previewFormat: PreviewFormat?
-    private(set) var isShowingPreview = false
+    /// What a file with a preview shows: its text, the preview, or the two together.
+    enum ViewMode: String {
+        case source, preview, sideBySide
+    }
+
+    private(set) var viewMode = ViewMode.source
+    /// The preview is in view, alone or with the text.
+    var isShowingPreview: Bool { viewMode != .source }
+    /// The file hasn't been shown yet; when it is, it's in the view last chosen
+    /// for its format.
+    @ObservationIgnored var awaitsPreferredView = false
     /// Created the first time the preview is shown, then kept with the tab.
     @ObservationIgnored private(set) var preview: DocumentPreview?
     /// Opens a project file a preview link points to.
@@ -191,7 +215,8 @@ final class EditorBuffer: Identifiable {
             DiskSnapshot(attributes: $0, digest: Self.digest(of: data))
         }
 
-        guard !Self.looksBinary(data), let (text, encoding) = Self.decode(data)
+        guard !TextFile.looksBinary(data),
+            let (text, encoding) = TextFile.decode(data)
         else {
             content = .binary
             encoding = .utf8
@@ -207,6 +232,25 @@ final class EditorBuffer: Identifiable {
         controller.buffer = self
         controller.updateStatus()
     }
+
+    /// The text has a complete set of git's conflict markers.
+    var hasConflictMarkers: Bool {
+        guard let text = textController?.textView.string,
+            let start = text.range(of: "<<<<<<< ", options: .anchored)
+                ?? text.range(of: "\n<<<<<<< "),
+            let middle = text.range(
+                of: "\n=======",
+                range: start.upperBound..<text.endIndex
+            )
+        else { return false }
+        return text.range(
+            of: "\n>>>>>>> ",
+            range: middle.upperBound..<text.endIndex
+        ) != nil
+    }
+
+    /// The preview has the editor's place in the card.
+    var viewShowsPreviewOnly: Bool { viewMode == .preview }
 
     // MARK: Status
 
@@ -245,7 +289,11 @@ final class EditorBuffer: Identifiable {
         previewFormat = newFormat
         // The preview resolves images relative to the old place, and renders the old
         // format; make a new one when needed.
-        isShowingPreview = isShowingPreview && newFormat != nil
+        if newFormat == nil
+            || viewMode == .sideBySide && newFormat?.allowsSideBySide != true
+        {
+            viewMode = .source
+        }
         preview = nil
         if isShowingPreview, let newFormat, let controller = textController {
             let preview = makePreview(for: controller, format: newFormat)
@@ -275,34 +323,63 @@ final class EditorBuffer: Identifiable {
 
     // MARK: Preview
 
-    func togglePreview() {
-        setShowingPreview(!isShowingPreview)
-    }
-
-    /// Switches between source and preview, keeping roughly the same place in the document.
-    func setShowingPreview(_ show: Bool) {
+    /// Switches between source, preview and both, keeping roughly the same place in the
+    /// document. Without `keepingPlace` the editor comes back where it was: it's
+    /// about to go somewhere else.
+    func setViewMode(_ mode: ViewMode, keepingPlace: Bool = true) {
         guard let format = previewFormat, let controller = textController,
-            show != isShowingPreview
+            mode != viewMode,
+            mode != .sideBySide || format.allowsSideBySide
         else { return }
-        if show {
+        // The editor gives the preview room or gets it back.
+        if viewMode != .preview, mode != .preview {
+            controller.holdPlaceThroughResize()
+        }
+        switch (viewMode, mode) {
+        case (.source, _):
             let preview =
                 self.preview ?? makePreview(for: controller, format: format)
             self.preview = preview
+            // The saved line: a file can open in its preview, its editor not shown yet.
             preview.show(
                 controller.textView.string,
-                line: controller.topVisibleLine()
+                line: controller.savedTopLine
             )
-            isShowingPreview = true
-        } else if format == .html {
-            isShowingPreview = false
+            viewMode = mode
+        case (.sideBySide, _):
+            // Both are at the same place already.
+            viewMode = mode
+        case (.preview, _) where format == .html:
+            viewMode = mode
             preview?.unloadPage()
-        } else {
+        case (.preview, _) where !keepingPlace:
+            viewMode = mode
+        case (.preview, _):
             preview?.topVisibleLine { [weak self] line in
-                self?.isShowingPreview = false
-                DispatchQueue.main.async { controller.scroll(toLine: line) }
+                // Gone to once the editor is back in the card, in place of any line
+                // it still had to go to.
+                controller.restorePosition(cursor: nil, topLine: line)
+                self?.viewMode = mode
             }
         }
     }
+
+    /// The text was edited.
+    func textDidChange() {
+        textRevision &+= 1
+        // Only beside the text is the preview in view while typing.
+        guard viewMode == .sideBySide else { return }
+        previewRefresh?.cancel()
+        previewRefresh = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled, let self, viewMode == .sideBySide,
+                let controller = textController
+            else { return }
+            preview?.update(controller.textView.string)
+        }
+    }
+
+    @ObservationIgnored private var previewRefresh: Task<Void, Never>?
 
     private func makePreview(
         for controller: TextController,
@@ -321,7 +398,17 @@ final class EditorBuffer: Identifiable {
         preview.onOpenFile = { [weak self] url in self?.openFile?(url) }
         preview.onType = { [weak self] characters in
             guard let self else { return }
-            self.isShowingPreview = false
+            if self.viewMode == .sideBySide {
+                // The editor is there already, and only needs the keyboard.
+                let textView = controller.textView
+                textView.window?.makeFirstResponder(textView)
+                textView.insertText(
+                    characters,
+                    replacementRange: textView.selectedRange()
+                )
+                return
+            }
+            self.viewMode = .source
             // Once the editor is back in the card, type the character there.
             DispatchQueue.main.async {
                 controller.textView.insertText(
@@ -331,6 +418,37 @@ final class EditorBuffer: Identifiable {
             }
         }
         return preview
+    }
+
+    // MARK: Replace in Project
+
+    /// Replaces everything `request` finds in the text, as one undoable edit that is
+    /// left unsaved. Returns where the matches were.
+    func replaceAll(_ request: ProjectReplace.Request) -> [NSRange] {
+        guard let textView = textController?.textView else { return [] }
+        let ranges = request.ranges(in: textView.string as NSString)
+        textView.applyEdits(
+            in: ranges,
+            with: request.replacement,
+            actionName: String(localized: "Replace All")
+        )
+        return ranges
+    }
+
+    /// Replaces the match at `range`, if it's still there: the text may have been
+    /// edited since it was searched.
+    func replaceMatch(at range: NSRange, _ request: ProjectReplace.Request)
+        -> Bool
+    {
+        guard let textView = textController?.textView,
+            request.query.matches(at: range, in: textView.string as NSString)
+        else { return false }
+        textView.applyEdits(
+            in: [range],
+            with: request.replacement,
+            actionName: String(localized: "Replace")
+        )
+        return true
     }
 
     func save() throws {
@@ -408,8 +526,8 @@ final class EditorBuffer: Identifiable {
     }
 
     private func revert(to data: Data) {
-        guard let controller = textController, !Self.looksBinary(data),
-            let (text, newEncoding) = Self.decode(data)
+        guard let controller = textController, !TextFile.looksBinary(data),
+            let (text, newEncoding) = TextFile.decode(data)
         else { return }
         encoding = newEncoding
         controller.replaceText(with: text)
@@ -419,7 +537,9 @@ final class EditorBuffer: Identifiable {
         isDirty = false
         isMissingOnDisk = false
         if isShowingPreview, let preview {
-            if previewFormat == .html {
+            if viewMode == .sideBySide {
+                preview.update(controller.textView.string)
+            } else if previewFormat == .html {
                 preview.show(controller.textView.string, line: 1)
             } else {
                 preview.topVisibleLine { [weak self] line in
@@ -530,25 +650,6 @@ final class EditorBuffer: Identifiable {
         }
     }
 
-    private static func looksBinary(_ data: Data) -> Bool {
-        data.prefix(8192).contains(0)
-    }
-
-    private static func decode(_ data: Data) -> (String, String.Encoding)? {
-        if let text = String(data: data, encoding: .utf8) {
-            return (text, .utf8)
-        }
-        var converted: NSString?
-        var usedLossy: ObjCBool = false
-        let raw = NSString.stringEncoding(
-            for: data,
-            encodingOptions: [.allowLossyKey: false],
-            convertedString: &converted,
-            usedLossyConversion: &usedLossy
-        )
-        guard raw != 0, let converted else { return nil }
-        return (converted as String, String.Encoding(rawValue: raw))
-    }
 }
 
 extension URL {

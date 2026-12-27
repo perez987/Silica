@@ -51,21 +51,21 @@ struct TerminalCard: View {
                 Image(systemName: "plus")
             }
             .buttonStyle(.titleBarIcon)
-            .help("New Terminal (⌃⇧`)")
+            .hint(String(localized: "New Terminal (⌃⇧`)"))
             Button {
                 workspace.closeTerminal()
             } label: {
                 Image(systemName: "trash")
             }
             .buttonStyle(.titleBarIcon)
-            .help("Kill Terminal")
+            .hint(String(localized: "Kill Terminal"))
             Button {
                 workspace.hideTerminal()
             } label: {
                 Image(systemName: "chevron.down")
             }
             .buttonStyle(.titleBarIcon)
-            .help("Hide Terminal (⌃`)")
+            .hint(String(localized: "Hide Terminal (⌃`)"))
         }
         .foregroundStyle(.secondary)
         .padding(.horizontal, 6)
@@ -377,7 +377,7 @@ private struct TerminalTab: View {
             if !isDragging { drag(.cancelled) }
         }
         .onHover { isHovering = $0 }
-        .help(session.name)
+        .hint(session.name)
         .contextMenu {
             Button("Kill Terminal", action: close)
         }
@@ -407,7 +407,7 @@ struct TerminalToggleButton: View {
             workspace.isTerminalVisible
                 ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)
         )
-        .help(
+        .hint(
             workspace.isTerminalVisible
                 ? String(localized: "Hide Terminal (⌃`)")
                 : String(localized: "Show Terminal (⌃`)")

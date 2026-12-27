@@ -13,7 +13,12 @@ struct ProjectSession: Codable {
 
     var tabs: [Tab]
     var activeTab: String?
+    /// See `WorkspaceModel.passingTab`.
+    var passingTab: String?
     var isSidebarVisible: Bool
+    /// `nil` in sessions saved before there was a right sidebar.
+    var isRightSidebarVisible: Bool?
+    var rightSidebarMode: String?
     var savedAt: Date
 }
 

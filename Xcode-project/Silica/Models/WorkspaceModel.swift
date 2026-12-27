@@ -15,9 +15,16 @@ final class WorkspaceModel {
     /// request so the tree scrolls even when the same file is revealed twice.
     private(set) var revealedURL: URL?
     private(set) var revealCount = 0
+    private var treeSelection = TreeSelection()
     var isSidebarVisible = true
     /// What the sidebar shows: the file tree or Find in Project.
     var sidebarMode: SidebarMode = .explorer
+    var isRightSidebarVisible = false
+    /// What the right sidebar shows about the active tab's file.
+    var rightSidebarMode: RightSidebarMode = .outline
+    /// Goes up when the project is read from disk again, for what the File Info shows
+    /// that no open tab keeps track of: a file's tags, or who may write to it.
+    private(set) var refreshCount = 0
     let search: ProjectSearchModel
     /// A rename or new file/folder name being typed in the tree.
     var treeEdit: TreeEdit?
@@ -35,10 +42,21 @@ final class WorkspaceModel {
     private(set) var isQuickOpenVisible = false
     let quickOpen: QuickOpenModel
     private(set) var openTabs: [URL] = [] {
-        didSet { scheduleSessionSave() }
+        didSet {
+            if let passingTab, !openTabs.contains(passingTab) {
+                self.passingTab = nil
+            }
+            scheduleSessionSave()
+        }
     }
+    /// The tab of a file the arrow keys passed in the tree, if it's still there: the
+    /// next file they reach takes its place. One of `openTabs`.
+    private(set) var passingTab: URL?
     private(set) var activeTab: URL? {
-        didSet { scheduleSessionSave() }
+        didSet {
+            scheduleSessionSave()
+            showPreferredView()
+        }
     }
     private(set) var buffers: [URL: EditorBuffer] = [:]
 
@@ -121,6 +139,7 @@ final class WorkspaceModel {
             NotificationCenter.default.removeObserver(terminationObserver)
             self.terminationObserver = nil
         }
+        replaceTask?.cancel()
         watcher?.stop()
         watcher = nil
         for terminal in terminals { terminal.close() }
@@ -134,13 +153,68 @@ final class WorkspaceModel {
 
     // MARK: Explorer
 
-    func handleSelectionChange() {
-        guard let url = selection else { return }
-        if url.hasDirectoryPath {
-            if let node = node(for: url) { toggleExpansion(of: node) }
-        } else {
-            open(url)
+    /// What moved the tree's selection.
+    enum SelectionSource {
+        /// The arrow keys, or typing a name.
+        case keyboard
+        case click
+        /// Not the list itself: another tab was selected, or a file revealed.
+        case elsewhere
+    }
+
+    func handleSelectionChange(from source: SelectionSource) {
+        guard let url = selection else {
+            treeSelection.reset()
+            return
         }
+        switch treeSelection.select(
+            url,
+            withKeyboard: source == .keyboard,
+            expandsFolders: EditorSettings.shared.expandsFoldersWithArrowKeys
+        ) {
+        case .toggleFolder:
+            if let node = node(for: url) { toggleExpansion(of: node) }
+        case .openFile:
+            // The selection following the active tab isn't a request for the file.
+            if source != .elsewhere || url != activeTab { open(url) }
+        case .showFile:
+            open(url, isPassing: true)
+        case nil:
+            break
+        }
+    }
+
+    /// A click on a row of the tree. Most only select it; on the row the arrow keys
+    /// went to, which is selected already, it does what selecting it with a click does.
+    func treeRowWasClicked(_ url: URL) {
+        guard selection == url else { return }
+        keepTab(url)
+        guard treeSelection.passedRow == url else { return }
+        let node = url.hasDirectoryPath ? node(for: url) : nil
+        let wasExpanded = node?.isExpanded
+        // Once the click has been through the list: on the folder's chevron, it has
+        // toggled the folder by then.
+        DispatchQueue.main.async { [self] in
+            guard selection == url else { return }
+            switch treeSelection.click(url) {
+            case .toggleFolder:
+                if let node, node.isExpanded == wasExpanded {
+                    toggleExpansion(of: node)
+                }
+            case .openFile:
+                open(url)
+                focusContent()
+            case .showFile, nil:
+                break
+            }
+        }
+    }
+
+    /// Whether the file is on show because the arrow keys reached it in the tree,
+    /// which still has the keyboard to go on to the next one. Once the keyboard has
+    /// gone elsewhere, what the card shows takes it as usual.
+    func keepsKeyboardInTree(for url: URL) -> Bool {
+        treeSelection.passedRow == url && window?.firstResponder is NSTableView
     }
 
     func toggleExpansion(of node: FileNode) {
@@ -160,6 +234,43 @@ final class WorkspaceModel {
     func toggleSidebar() {
         guard !isStandalone else { return }
         withAnimation(.snappy) { isSidebarVisible.toggle() }
+    }
+
+    // MARK: Right sidebar
+
+    enum RightSidebarMode: String {
+        case outline, info
+    }
+
+    func toggleRightSidebar() {
+        withAnimation(.snappy) { isRightSidebarVisible.toggle() }
+    }
+
+    /// Outline and File Info in the View menu.
+    func showRightSidebar(_ mode: RightSidebarMode) {
+        if !isRightSidebarVisible { toggleRightSidebar() }
+        rightSidebarMode = mode
+    }
+
+    /// Goes to something in the outline, in what the editor card shows of the file:
+    /// its text, its preview, or both.
+    func goToOutlineItem(_ item: OutlineItem, in buffer: EditorBuffer) {
+        guard buffer === activeBuffer, let controller = buffer.textController
+        else { return }
+        if buffer.previewFormat == .markdown,
+            buffer.viewMode == .preview
+        {
+            // The cursor goes along, for the outline to show where that is, and for
+            // the text to be there when it's gone back to.
+            controller.restorePosition(
+                cursor: controller.offset(ofLine: item.line),
+                topLine: item.line
+            )
+            buffer.preview?.scroll(toLine: item.line)
+            return
+        }
+        showText(of: buffer)
+        DispatchQueue.main.async { controller.goToSection(atLine: item.line) }
     }
 
     // MARK: Terminal
@@ -285,7 +396,7 @@ final class WorkspaceModel {
         }
         // Links to files open here, like Quick Open's results.
         terminal.onOpenFile = { [weak self] url, line in
-            self?.open(url)
+            self?.open(url, preferSource: line != nil)
             self?.reveal(url)
             if let line { self?.goToLine(line) }
         }
@@ -298,6 +409,23 @@ final class WorkspaceModel {
         if let textView = activeBuffer?.textController?.textView {
             textView.window?.makeFirstResponder(textView)
         }
+    }
+
+    /// Gives the keyboard to what the editor card shows. An image or a file that can't
+    /// be shown has nothing in it that would take the keyboard from the tree.
+    private func focusContent() {
+        guard let window, let buffer = activeBuffer else { return }
+        let view: NSView? =
+            if buffer.viewShowsPreviewOnly {
+                buffer.preview?.webView
+            } else if case .pdf(let file) = buffer.content, !file.isLocked {
+                file.view
+            } else {
+                buffer.textController?.textView
+            }
+        // A view that isn't in the window yet takes the keyboard when it gets there.
+        guard let view, view.window === window else { return }
+        window.makeFirstResponder(view)
     }
 
     // MARK: Sidebar modes
@@ -322,12 +450,167 @@ final class WorkspaceModel {
 
     /// Opens a search result with the match selected.
     func openSearchMatch(_ url: URL, range: NSRange) {
-        open(url)
+        open(url, preferSource: true)
         guard let buffer = buffers[url] else { return }
-        if buffer.isShowingPreview { buffer.setShowingPreview(false) }
+        showText(of: buffer)
         // Once the editor for the file is in the window.
         DispatchQueue.main.async {
             buffer.textController?.reveal(range)
+        }
+    }
+
+    // MARK: Replace in Project
+
+    @ObservationIgnored private var replaceTask: Task<Void, Never>?
+
+    /// Shows Find in Project with its Replace field.
+    func showReplace() {
+        search.showsReplace = true
+        showSearch()
+    }
+
+    /// Replaces one match from the search results, in its file's editor, where it can
+    /// be undone. The file is opened if it isn't yet, as it is by selecting the match.
+    func replaceSearchMatch(_ match: SearchMatch, in url: URL) {
+        guard let request = search.replaceListedRequest else { return }
+        open(url, preferSource: true)
+        guard let buffer = buffers[url],
+            buffer.replaceMatch(at: match.range, request)
+        else {
+            // The file has changed since it was searched: look again.
+            NSSound.beep()
+            search.refresh()
+            return
+        }
+        search.removeReplaced(match, in: url)
+        showReplacement(request, at: match.range, in: url)
+        search.refresh()
+    }
+
+    /// Replaces every match in one file, in its editor too.
+    func replaceSearchMatches(in url: URL) {
+        guard let request = search.replaceListedRequest else { return }
+        open(url, preferSource: true)
+        if let first = buffers[url]?.replaceAll(request).first {
+            showReplacement(request, at: first, in: url)
+        } else {
+            NSSound.beep()
+        }
+        search.refresh()
+    }
+
+    /// Selects what a match was replaced with. The editor has focus then, so ⌘Z takes
+    /// the replacement back, and not what was typed in the sidebar's fields.
+    private func showReplacement(
+        _ request: ProjectReplace.Request,
+        at range: NSRange,
+        in url: URL
+    ) {
+        openSearchMatch(
+            url,
+            range: NSRange(
+                location: range.location,
+                length: (request.replacement as NSString).length
+            )
+        )
+    }
+
+    /// Replaces every match in the project, once asked: files open in a tab in their
+    /// editors, left unsaved, and the others on disk.
+    func replaceAllInProject() {
+        guard let request = search.replaceAllRequest else { return }
+        // What another app has just changed counts, in open files too.
+        syncOpenFilesWithDisk()
+        search.isReplacing = true
+        let root = rootURL
+        let overrides = search.unsavedTexts()
+        let openFiles = Set(
+            buffers.filter { $0.value.textController != nil }.keys
+        )
+        replaceTask = Task { [weak self] in
+            // Counted afresh: the results list stops at a number of matches, and may be
+            // behind what was typed last.
+            let plan = await Task.detached(priority: .userInitiated) {
+                ProjectReplace.plan(
+                    root: root,
+                    request: request,
+                    overrides: overrides,
+                    openFiles: openFiles
+                )
+            }.value
+            guard let self, !Task.isCancelled else { return }
+            self.search.isReplacing = false
+            guard !plan.files.isEmpty else {
+                self.search.notice =
+                    plan.outsideFileCount == 0
+                    ? String(localized: "Nothing to replace")
+                    : String(
+                        localized:
+                            "Nothing to replace in the project’s own files"
+                    )
+                self.search.refresh()
+                return
+            }
+            self.confirm(
+                plan.question,
+                plan.explanation(of: request),
+                button: String(localized: "Replace All")
+            ) { [weak self] in
+                self?.replaceAll(request, in: plan.files)
+            }
+        }
+    }
+
+    private func replaceAll(
+        _ request: ProjectReplace.Request,
+        in files: [ProjectReplace.File]
+    ) {
+        search.isReplacing = true
+        var edited = ProjectReplace.Outcome()
+        var closedFiles: [ProjectReplace.File] = []
+        for file in files {
+            // By what is open now, which can have changed while the question was up.
+            if let buffer = buffers[file.url], buffer.textController != nil {
+                edited.add(matches: buffer.replaceAll(request).count)
+            } else {
+                closedFiles.append(file)
+            }
+        }
+        // Not `replaceTask`, which closing the window cancels: the files are all written.
+        Task { [weak self, closedFiles] in
+            let written = await Task.detached(priority: .userInitiated) {
+                ProjectReplace.write(closedFiles, request: request)
+            }.value
+            guard let self else { return }
+            self.search.isReplacing = false
+            let fileCount = edited.fileCount + written.fileCount
+            self.search.notice =
+                fileCount == 0
+                ? nil
+                : ProjectReplace.summary(
+                    matchCount: edited.matchCount + written.matchCount,
+                    fileCount: fileCount
+                )
+            self.refresh()
+            guard !written.failures.isEmpty else { return }
+            let count = written.failures.count
+            var lines = written.failures.prefix(5).map {
+                "\($0.path): \($0.reason)"
+            }
+            if count > 5 {
+                lines.append(
+                    String(localized: "And \((count - 5).formatted()) more.")
+                )
+            }
+            self.showAlert(
+                count == 1
+                    ? String(localized: "1 file couldn’t be changed.")
+                    : String(
+                        localized:
+                            "\(count.formatted()) files couldn’t be changed."
+                    ),
+                info: lines.joined(separator: "\n")
+            )
         }
     }
 
@@ -372,7 +655,7 @@ final class WorkspaceModel {
     private func goToLine(_ line: Int) {
         guard let buffer = activeBuffer, let controller = buffer.textController
         else { return }
-        if buffer.isShowingPreview { buffer.setShowingPreview(false) }
+        showText(of: buffer)
         DispatchQueue.main.async { controller.goToLine(line) }
     }
 
@@ -388,7 +671,7 @@ final class WorkspaceModel {
     /// Opens a Quick Open result; "name:42" also jumps to line 42.
     func openFromQuickOpen(_ url: URL, line: Int? = nil) {
         hideQuickOpen()
-        open(url)
+        open(url, preferSource: line != nil)
         reveal(url)
         if let line { goToLine(line) }
     }
@@ -452,6 +735,7 @@ final class WorkspaceModel {
 
     /// Re-reads the tree and checks open files against the disk.
     func refresh() {
+        refreshCount &+= 1
         if isStandalone {
             syncOpenFilesWithDisk()
             return
@@ -558,25 +842,118 @@ final class WorkspaceModel {
 
     // MARK: Tabs
 
-    func open(_ url: URL) {
+    /// Markdown opens as it was last chosen to be shown, unless `preferSource` is
+    /// set: something in the text is about to be gone to, or typed.
+    ///
+    /// A file the arrow keys are passing in the tree (`isPassing`) leaves the keyboard
+    /// there, and its tab is the next such file's unless something keeps it.
+    func open(_ url: URL, preferSource: Bool = false, isPassing: Bool = false) {
         if buffers[url] == nil {
-            buffers[url] = makeBuffer(for: url)
+            let buffer = makeBuffer(for: url)
+            buffer.awaitsPreferredView = true
+            buffers[url] = buffer
         }
+        if preferSource { buffers[url]?.awaitsPreferredView = false }
         if !openTabs.contains(url) {
-            if let active = activeTab,
-                let index = openTabs.firstIndex(of: active)
-            {
-                openTabs.insert(url, at: index + 1)
+            if isPassing {
+                insertPassingTab(url)
             } else {
-                openTabs.append(url)
+                insertTab(url)
             }
         }
-        activate(url)
+        activate(url, keepsTab: !isPassing, keepsKeyboardInTree: isPassing)
+    }
+
+    /// Adds a tab after the active one.
+    private func insertTab(_ url: URL) {
+        if let active = activeTab, let index = openTabs.firstIndex(of: active) {
+            openTabs.insert(url, at: index + 1)
+        } else {
+            openTabs.append(url)
+        }
+    }
+
+    /// Adds a tab in the place of the last one the arrow keys passed.
+    private func insertPassingTab(_ url: URL) {
+        if let last = passingTab, buffers[last]?.needsSaving != true,
+            let index = openTabs.firstIndex(of: last)
+        {
+            openTabs[index] = url
+            buffers[last] = nil
+        } else {
+            insertTab(url)
+        }
+        passingTab = url
+    }
+
+    /// The file is wanted (it was clicked, edited or asked for): its tab isn't reused.
+    private func keepTab(_ url: URL) {
+        guard passingTab == url else { return }
+        passingTab = nil
+        scheduleSessionSave()
+    }
+
+    /// A click landed in the editor card.
+    func contentWasClicked() {
+        if !isQuickOpenVisible, let activeTab { keepTab(activeTab) }
+    }
+
+    /// Gives a tab that's shown for the first time the last chosen view. Not before
+    /// then: a session can bring back many tabs, and each preview is a web view.
+    private func showPreferredView() {
+        guard let buffer = activeBuffer, buffer.awaitsPreferredView else {
+            return
+        }
+        buffer.awaitsPreferredView = false
+        // A conflict is settled in the source, where its markers are.
+        let mode = EditorSettings.shared.markdownViewMode
+        guard buffer.previewFormat == .markdown, mode != .source,
+            !buffer.hasConflictMarkers
+        else { return }
+        buffer.setViewMode(mode)
+    }
+
+    /// Switches a file between its source, its preview and both, and remembers the
+    /// choice for the next Markdown file.
+    func setViewMode(_ mode: EditorBuffer.ViewMode, of buffer: EditorBuffer) {
+        if buffer.previewFormat == .markdown {
+            EditorSettings.shared.markdownViewMode = mode
+        }
+        buffer.setViewMode(mode)
+    }
+
+    func togglePreview() {
+        guard let buffer = activeBuffer, buffer.previewFormat != nil else {
+            return
+        }
+        setViewMode(buffer.isShowingPreview ? .source : .preview, of: buffer)
+    }
+
+    /// Editor and Preview Side by Side. Turned off, it leaves the text.
+    func toggleSideBySidePreview() {
+        guard let buffer = activeBuffer,
+            buffer.previewFormat?.allowsSideBySide == true
+        else { return }
+        setViewMode(
+            buffer.viewMode == .sideBySide ? .source : .sideBySide,
+            of: buffer
+        )
+    }
+
+    /// Shows a file's text, if its preview is in its place: a line or a match is about
+    /// to be gone to.
+    private func showText(of buffer: EditorBuffer) {
+        if buffer.viewMode == .preview {
+            buffer.setViewMode(.source, keepingPlace: false)
+        }
     }
 
     private func makeBuffer(for url: URL) -> EditorBuffer {
         let buffer = EditorBuffer(url: url)
         buffer.projectURL = isStandalone ? nil : rootURL
+        buffer.onEdit = { [weak self, weak buffer] in
+            if let url = buffer?.url { self?.keepTab(url) }
+        }
         // Links in a preview open other project files here, like Quick Open.
         buffer.openFile = { [weak self] target in
             self?.open(target)
@@ -585,7 +962,13 @@ final class WorkspaceModel {
         return buffer
     }
 
-    func activate(_ url: URL) {
+    func activate(
+        _ url: URL,
+        keepsTab: Bool = true,
+        keepsKeyboardInTree: Bool = false
+    ) {
+        if keepsTab { keepTab(url) }
+        if !keepsKeyboardInTree { treeSelection.reset() }
         activeTab = url
         // An untitled file has no row in the tree or place in Quick Open.
         if url.isUntitled {
@@ -605,7 +988,10 @@ final class WorkspaceModel {
         guard count > 1, let activeTab,
             let index = openTabs.firstIndex(of: activeTab)
         else { return }
-        activate(openTabs[((index + offset) % count + count) % count])
+        activate(
+            openTabs[((index + offset) % count + count) % count],
+            keepsTab: false
+        )
     }
 
     /// New File (⌘N): an empty "Untitled-N" tab, saved somewhere only when asked.
@@ -619,11 +1005,7 @@ final class WorkspaceModel {
         }
         let buffer = EditorBuffer(untitledName: name)
         buffers[buffer.url] = buffer
-        if let active = activeTab, let index = openTabs.firstIndex(of: active) {
-            openTabs.insert(buffer.url, at: index + 1)
-        } else {
-            openTabs.append(buffer.url)
-        }
+        insertTab(buffer.url)
         activate(buffer.url)
     }
 
@@ -664,7 +1046,10 @@ final class WorkspaceModel {
                 activeTab = nil
                 selection = nil
             } else {
-                activate(openTabs[min(index, openTabs.count - 1)])
+                activate(
+                    openTabs[min(index, openTabs.count - 1)],
+                    keepsTab: false
+                )
             }
         }
     }
@@ -739,7 +1124,8 @@ final class WorkspaceModel {
         }
         refresh()
         reveal(url)
-        if !isDirectory { open(url) }
+        // It's empty: there's nothing to preview, only text to type.
+        if !isDirectory { open(url, preferSource: true) }
     }
 
     /// Renames in place; open tabs for the item (or anything inside a renamed folder)
@@ -917,7 +1303,9 @@ final class WorkspaceModel {
             buffers[target] = buffer
             buffer.move(to: target)
         }
+        let passing = passingTab.map { moved($0) ?? $0 }
         openTabs = openTabs.map { moved($0) ?? $0 }
+        passingTab = passing
         if let activeTab, let target = moved(activeTab) {
             self.activeTab = target
         }
@@ -944,6 +1332,32 @@ final class WorkspaceModel {
         return path == containerPath || path.hasPrefix(containerPath + "/")
     }
 
+    /// Asks before something that can't be taken back, in a sheet on the window.
+    /// Return doesn't choose it; it has to be clicked.
+    private func confirm(
+        _ title: String,
+        _ text: String,
+        button: String,
+        then proceed: @escaping () -> Void
+    ) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = title
+        alert.informativeText = text
+        let action = alert.addButton(withTitle: button)
+        action.hasDestructiveAction = true
+        action.keyEquivalent = ""
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        let respond: (NSApplication.ModalResponse) -> Void = { response in
+            if response == .alertFirstButtonReturn { proceed() }
+        }
+        if let window {
+            alert.beginSheetModal(for: window, completionHandler: respond)
+        } else {
+            respond(alert.runModal())
+        }
+    }
+
     private func showAlert(_ message: String, info: String) {
         let alert = NSAlert()
         alert.messageText = message
@@ -963,6 +1377,10 @@ final class WorkspaceModel {
         defer { isRestoringSession = false }
 
         isSidebarVisible = session.isSidebarVisible
+        isRightSidebarVisible = session.isRightSidebarVisible ?? false
+        rightSidebarMode =
+            session.rightSidebarMode.flatMap(RightSidebarMode.init(rawValue:))
+            ?? .outline
         for tab in session.tabs {
             let url = sessionURL(for: tab.path)
             var isDirectory: ObjCBool = false
@@ -974,6 +1392,7 @@ final class WorkspaceModel {
                 !isDirectory.boolValue
             else { continue }
             let buffer = makeBuffer(for: url)
+            buffer.awaitsPreferredView = true
             buffers[url] = buffer
             openTabs.append(url)
             buffer.textController?.restorePosition(
@@ -985,8 +1404,11 @@ final class WorkspaceModel {
             session.activeTab.map(sessionURL(for:)).flatMap {
                 openTabs.contains($0) ? $0 : nil
             } ?? openTabs.first
+        passingTab = session.passingTab.map(sessionURL(for:)).flatMap {
+            openTabs.contains($0) ? $0 : nil
+        }
         if let active {
-            activate(active)
+            activate(active, keepsTab: false)
             reveal(active)
         }
     }
@@ -1010,7 +1432,10 @@ final class WorkspaceModel {
             activeTab: activeTab.flatMap {
                 $0.isUntitled ? nil : relativePath(of: $0)
             },
+            passingTab: passingTab.map(relativePath(of:)),
             isSidebarVisible: isSidebarVisible,
+            isRightSidebarVisible: isRightSidebarVisible,
+            rightSidebarMode: rightSidebarMode.rawValue,
             savedAt: .now
         )
         ProjectSessionStore.save(session, for: rootURL)

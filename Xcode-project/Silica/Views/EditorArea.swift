@@ -26,12 +26,25 @@ struct EditorArea: View {
                 if let buffer = workspace.activeBuffer,
                     let format = buffer.previewFormat
                 {
-                    PreviewModeToggle(buffer: buffer, format: format)
+                    PreviewModeToggle(
+                        buffer: buffer,
+                        format: format,
+                        workspace: workspace
+                    )
                 }
-                // Last, so it stays in place whatever the tab has beside it.
-                TerminalToggleButton(workspace: workspace)
-                    .padding(.trailing, WorkspaceLayout.cardInset + 4)
+                // Room for the buttons in the window's corner, which are over the right
+                // sidebar while it's there.
+                if !workspace.isRightSidebarVisible {
+                    Color.clear.frame(
+                        width: WorkspaceLayout.trailingButtonsWidth
+                    )
+                }
             }
+            .padding(
+                .trailing,
+                workspace.isRightSidebarVisible
+                    ? 4 : WorkspaceLayout.cardInset + 4
+            )
             .frame(height: WorkspaceLayout.titleBarHeight)
 
             VStack(spacing: 0) {
@@ -58,7 +71,11 @@ struct EditorArea: View {
                 .leading,
                 workspace.isSidebarVisible ? 0 : WorkspaceLayout.cardInset
             )
-            .padding([.trailing, .bottom], WorkspaceLayout.cardInset)
+            .padding(
+                .trailing,
+                workspace.isRightSidebarVisible ? 0 : WorkspaceLayout.cardInset
+            )
+            .padding(.bottom, WorkspaceLayout.cardInset)
         }
         .frame(minWidth: WorkspaceLayout.editorMinWidth)
     }
@@ -123,7 +140,59 @@ struct EditorArea: View {
                 colorScheme == .dark ? Color.black : Color.white
             }
         }
+        .background(
+            ContentClickTracker { workspace.contentWasClicked() }
+        )
         .workspaceCard()
+    }
+}
+
+/// Notices clicks in the editor card, whichever view in it they're for.
+private struct ContentClickTracker: NSViewRepresentable {
+    /// Called as the click arrives, before the view under it gets it.
+    let clicked: () -> Void
+
+    func makeNSView(context: Context) -> AnchorView { AnchorView() }
+
+    func updateNSView(_ nsView: AnchorView, context: Context) {
+        nsView.clicked = clicked
+    }
+
+    static func dismantleNSView(_ nsView: AnchorView, coordinator: ()) {
+        nsView.stopWatching()
+    }
+
+    /// Marks where the card is in its window, behind it.
+    final class AnchorView: NSView {
+        var clicked: () -> Void = {}
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            stopWatching()
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [
+                .leftMouseDown, .rightMouseDown, .otherMouseDown,
+            ]) { [weak self] event in
+                self?.handle(event)
+                return event
+            }
+        }
+
+        func stopWatching() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
+
+        private func handle(_ event: NSEvent) {
+            // The monitor sees clicks before the window turns them away, so a sheet
+            // or an alert has to rule them out here.
+            guard let window, event.window === window,
+                window.attachedSheet == nil, NSApp.modalWindow == nil,
+                bounds.contains(convert(event.locationInWindow, from: nil))
+            else { return }
+            clicked()
+        }
     }
 }
 
@@ -164,6 +233,7 @@ private struct EditorTabBar: View {
                         EditorTab(
                             url: url,
                             isActive: url == workspace.activeTab,
+                            isPassing: url == workspace.passingTab,
                             isDirty: workspace.buffers[url]?.isDirty == true,
                             isMissing: workspace.buffers[url]?.isMissingOnDisk
                                 == true,
@@ -251,6 +321,15 @@ private struct EditorTabBar: View {
                 if drag == nil, let active = workspace.activeTab {
                     proxy.scrollTo(active)
                 }
+            }
+            // A sidebar that comes or goes gives the bar its new width in one go, before the
+            // row is laid out in it, so the active tab is asked for again once it is.
+            .task(id: barWidth) {
+                try? await Task.sleep(for: .milliseconds(50))
+                guard !Task.isCancelled, drag == nil,
+                    let active = workspace.activeTab
+                else { return }
+                withAnimation(.snappy) { proxy.scrollTo(active) }
             }
             .onChange(of: workspace.openTabs) { _, tabs in
                 tabWidths = tabWidths.filter { tabs.contains($0.key) }
@@ -643,6 +722,8 @@ enum TabDragEvent {
 private struct EditorTab: View {
     let url: URL
     let isActive: Bool
+    /// The next file the arrow keys reach in the tree takes its place.
+    let isPassing: Bool
     let isDirty: Bool
     /// Deleted or moved on disk since it was opened.
     let isMissing: Bool
@@ -664,12 +745,18 @@ private struct EditorTab: View {
                 .font(.callout)
                 .lineLimit(1)
                 .strikethrough(isMissing)
-                .help(
+                .italic(isPassing)
+                .hint(
                     isMissing
                         ? String(
                             localized:
                                 "Deleted from disk. Save to write it again."
-                        ) : ""
+                        )
+                        : isPassing
+                            ? String(
+                                localized:
+                                    "The next file you go to with the arrow keys opens here. Click or edit this one to keep it."
+                            ) : ""
                 )
 
             ZStack {
@@ -687,7 +774,7 @@ private struct EditorTab: View {
                     }
                     .buttonStyle(.plain)
                     .opacity(isActive || isHovering ? 1 : 0)
-                    .help("Close")
+                    .hint(String(localized: "Close"))
                 }
             }
             .frame(width: 16, height: 16)
@@ -740,32 +827,66 @@ private struct BufferView: View {
     let buffer: EditorBuffer
     let workspace: WorkspaceModel
 
+    /// Whether what it shows takes the keyboard when it's put in the card.
+    private var takesFocus: Bool {
+        !workspace.keepsKeyboardInTree(for: buffer.url)
+    }
+
+    /// Whether the preview is still for its host in `mode`, asked when it's updated. On
+    /// a switch between modes the one on its way out is updated once more, after the
+    /// new one has the preview: it would take it back, and out of the window with it.
+    private func isPreviewHost(in mode: EditorBuffer.ViewMode) -> () -> Bool {
+        { [workspace, buffer] in
+            workspace.activeBuffer === buffer && buffer.viewMode == mode
+        }
+    }
+
     var body: some View {
         switch buffer.content {
         case .text(let controller):
-            if buffer.isShowingPreview, let preview = buffer.preview {
-                PreviewHost(preview: preview)
+            if buffer.viewMode == .preview, let preview = buffer.preview {
+                PreviewHost(
+                    preview: preview,
+                    takesFocus: takesFocus,
+                    isCurrent: isPreviewHost(in: .preview)
+                )
             } else {
-                // Keep the floating status bar clear of the scrollbar and minimap.
-                TextViewHost(controller: controller)
-                    .overlay(alignment: .bottomTrailing) {
-                        StatusBar(buffer: buffer, workspace: workspace)
-                            .padding(4)
-                            .padding(
-                                .trailing,
-                                (EditorSettings.shared.showsMinimap
-                                    ? MinimapView.width : 0)
-                                    + NSScroller.scrollerWidth(
-                                        for: .regular,
-                                        scrollerStyle: .legacy
-                                    )
-                            )
+                let preview =
+                    buffer.viewMode == .sideBySide ? buffer.preview : nil
+                SideBySideLayout(isSplit: preview != nil) {
+                    // Keep the floating status bar clear of the scrollbar and minimap.
+                    TextViewHost(controller: controller, takesFocus: takesFocus)
+                        .overlay(alignment: .bottomTrailing) {
+                            StatusBar(buffer: buffer, workspace: workspace)
+                                .padding(4)
+                                .padding(
+                                    .trailing,
+                                    (EditorSettings.shared.showsMinimap
+                                        ? MinimapView.width : 0)
+                                        + NSScroller.scrollerWidth(
+                                            for: .regular,
+                                            scrollerStyle: .legacy
+                                        )
+                                )
+                        }
+                } preview: {
+                    if let preview {
+                        SyncedPreview(
+                            preview: preview,
+                            controller: controller,
+                            isCurrent: isPreviewHost(in: .sideBySide)
+                        )
                     }
+                }
             }
         case .image(let file):
             ImagePreview(file: file)
         case .pdf(let file):
-            PDFPreview(file: file, name: buffer.name)
+            PDFPreview(
+                file: file,
+                name: buffer.name,
+                takesFocus: takesFocus
+            )
         case .binary:
             ContentUnavailableView(
                 "Binary File",
@@ -806,7 +927,7 @@ private struct StatusBar: View {
                 Text(position)
             }
             .buttonStyle(.plain)
-            .help("Go to Line (⌘L)")
+            .hint(String(localized: "Go to Line (⌘L)"))
             Text(
                 buffer.indentation.usesTabs
                     ? String(localized: "Tabs")
@@ -839,51 +960,173 @@ private struct StatusBar: View {
 
 // MARK: - Preview
 
-/// Source / Preview switch for rendered tabs, in the quiet icon style of the
-/// other title bar buttons; the current mode is drawn in the primary color on a soft fill.
+/// Source / Preview switch for rendered tabs, with both together as a third choice for
+/// Markdown, in the quiet icon style of the other title bar buttons; the current mode
+/// is drawn in the primary color on a soft fill.
 private struct PreviewModeToggle: View {
     let buffer: EditorBuffer
     let format: PreviewFormat
+    let workspace: WorkspaceModel
 
     var body: some View {
         HStack(spacing: 2) {
             option(
+                .source,
                 "doc.plaintext",
-                help: "Show \(format.sourceName) (⇧⌘V)",
-                isOn: !buffer.isShowingPreview
-            ) {
-                buffer.setShowingPreview(false)
-            }
+                help: String(localized: "Show \(format.sourceName) (⇧⌘V)")
+            )
             option(
+                .preview,
                 "eye",
-                help: "Show Preview (⇧⌘V)",
-                isOn: buffer.isShowingPreview
-            ) {
-                buffer.setShowingPreview(true)
+                help: String(localized: "Show Preview (⇧⌘V)")
+            )
+            if format.allowsSideBySide {
+                option(
+                    .sideBySide,
+                    EditorSettings.shared.stacksSideBySidePreview
+                        ? "rectangle.split.1x2" : "rectangle.split.2x1",
+                    help: String(
+                        localized:
+                            "Show \(format.sourceName) and Preview (⌥⇧⌘V)"
+                    )
+                )
             }
         }
     }
 
     private func option(
+        _ mode: EditorBuffer.ViewMode,
         _ symbol: String,
-        help: LocalizedStringKey,
-        isOn: Bool,
-        action: @escaping () -> Void
+        help: String
     ) -> some View {
-        Button(action: action) {
+        let isOn = buffer.viewMode == mode
+        return Button {
+            workspace.setViewMode(mode, of: buffer)
+        } label: {
             Image(systemName: symbol)
-                .frame(width: 26, height: 22)
-                .contentShape(.rect)
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(.titleBarIcon(isOn: isOn))
         .foregroundStyle(isOn ? .primary : .secondary)
-        .background {
-            if isOn {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(.primary.opacity(0.08))
+        .hint(help)
+        .accessibilityLabel(help)
+    }
+}
+
+/// A file's text with its preview to the right of it or under it, as chosen in
+/// Settings, and a line between them that resizes the two. Without a preview the text
+/// has all the room, in the same view, so it isn't taken out of the window and put back.
+private struct SideBySideLayout<Editor: View, Preview: View>: View {
+    let isSplit: Bool
+    @ViewBuilder let editor: Editor
+    @ViewBuilder let preview: Preview
+
+    /// The editor's share of the room.
+    @AppStorage("sideBySideEditorFraction") private var fraction = 0.5
+    @State private var dragStartFraction: Double?
+
+    private static var fractionRange: ClosedRange<Double> { 0.2...0.8 }
+    /// The strip between the two that resizes them, with the line down its middle.
+    private static var dividerWidth: CGFloat { 9 }
+
+    var body: some View {
+        let isStacked = EditorSettings.shared.stacksSideBySidePreview
+        GeometryReader { proxy in
+            let size = proxy.size
+            let span = max(
+                (isStacked ? size.height : size.width) - Self.dividerWidth,
+                0
+            )
+            let share = min(
+                max(fraction, Self.fractionRange.lowerBound),
+                Self.fractionRange.upperBound
+            )
+            let length = (span * share).rounded()
+            ZStack(alignment: .topLeading) {
+                editor
+                    .frame(
+                        width: isSplit && !isStacked ? length : size.width,
+                        height: isSplit && isStacked ? length : size.height
+                    )
+                    // The line numbers are drawn past the editor's lower edge.
+                    .clipped()
+                if isSplit {
+                    divider(isStacked: isStacked, span: span, share: share)
+                        .offset(
+                            x: isStacked ? 0 : length,
+                            y: isStacked ? length : 0
+                        )
+                    preview
+                        .frame(
+                            width: isStacked ? size.width : span - length,
+                            height: isStacked ? span - length : size.height
+                        )
+                        .offset(
+                            x: isStacked ? 0 : length + Self.dividerWidth,
+                            y: isStacked ? length + Self.dividerWidth : 0
+                        )
+                }
             }
         }
-        .help(Text(help))
+    }
+
+    /// A double click evens the two out, as between panes.
+    private func divider(isStacked: Bool, span: CGFloat, share: Double)
+        -> some View
+    {
+        Rectangle()
+            .fill(.separator)
+            .frame(width: isStacked ? nil : 1, height: isStacked ? 1 : nil)
+            .frame(
+                maxWidth: isStacked ? .infinity : nil,
+                maxHeight: isStacked ? nil : .infinity
+            )
+            .frame(
+                width: isStacked ? nil : Self.dividerWidth,
+                height: isStacked ? Self.dividerWidth : nil
+            )
+            .contentShape(.rect)
+            .pointerStyle(.frameResize(position: isStacked ? .top : .trailing))
+            .onTapGesture(count: 2) { fraction = 0.5 }
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .onChanged { value in
+                        let start = dragStartFraction ?? share
+                        dragStartFraction = start
+                        guard span > 0 else { return }
+                        let travel =
+                            isStacked
+                            ? value.translation.height : value.translation.width
+                        fraction = min(
+                            max(
+                                start + Double(travel / span),
+                                Self.fractionRange.lowerBound
+                            ),
+                            Self.fractionRange.upperBound
+                        )
+                    }
+                    .onEnded { _ in dragStartFraction = nil }
+            )
+    }
+}
+
+/// The preview beside the text it's of, the two scrolling together. The keyboard
+/// stays with the text.
+private struct SyncedPreview: View {
+    let preview: DocumentPreview
+    let controller: TextController
+    let isCurrent: () -> Bool
+
+    @State private var scrollSync = PreviewScrollSync()
+
+    var body: some View {
+        PreviewHost(preview: preview, takesFocus: false, isCurrent: isCurrent)
+            .onChange(
+                of: [ObjectIdentifier(preview), ObjectIdentifier(controller)],
+                initial: true
+            ) {
+                scrollSync.connect(controller, to: preview)
+            }
+            .onDisappear { scrollSync.disconnect() }
     }
 }
 
@@ -959,14 +1202,15 @@ private struct Checkerboard: View {
 private struct PDFPreview: View {
     let file: EditorBuffer.PDFFile
     let name: String
+    let takesFocus: Bool
 
     var body: some View {
         if file.isLocked {
-            PDFPasswordPrompt(file: file, name: name)
+            PDFPasswordPrompt(file: file, name: name, takesFocus: takesFocus)
                 // Each locked tab keeps its own half-typed password.
                 .id(ObjectIdentifier(file))
         } else {
-            PDFViewHost(pdfView: file.view)
+            PDFViewHost(pdfView: file.view, takesFocus: takesFocus)
                 .overlay(alignment: .bottomTrailing) {
                     Text(details)
                         .font(.caption)
@@ -996,6 +1240,7 @@ private struct PDFPreview: View {
 private struct PDFPasswordPrompt: View {
     let file: EditorBuffer.PDFFile
     let name: String
+    let takesFocus: Bool
 
     @State private var password = ""
     @State private var wasRejected = false
@@ -1022,7 +1267,7 @@ private struct PDFPasswordPrompt: View {
                     .disabled(password.isEmpty)
             }
         }
-        .onAppear { isFocused = true }
+        .onAppear { if takesFocus { isFocused = true } }
     }
 
     private func unlock() {
@@ -1035,6 +1280,7 @@ private struct PDFPasswordPrompt: View {
 /// Hosts whichever PDF tab's view is active.
 private struct PDFViewHost: NSViewRepresentable {
     let pdfView: PDFView
+    let takesFocus: Bool
 
     func makeNSView(context: Context) -> NSView {
         let container = NSView()
@@ -1054,6 +1300,7 @@ private struct PDFViewHost: NSViewRepresentable {
         pdfView.frame = container.bounds
         pdfView.autoresizingMask = [.width, .height]
         container.addSubview(pdfView)
+        guard takesFocus else { return }
         // So the arrow keys, Page Up and Page Down scroll it straight away.
         DispatchQueue.main.async { [pdfView] in
             pdfView.window?.makeFirstResponder(pdfView)
@@ -1078,7 +1325,7 @@ private struct EmptyEditorView: View {
                 Text(workspace.name)
                     .font(.title2.weight(.semibold))
                 if !workspace.isStandalone {
-                    Text("Select a file in the sidebar to start editing.")
+                    Text("Select a file in the left sidebar to start editing.")
                         .foregroundStyle(.secondary)
                 }
             }
@@ -1092,7 +1339,7 @@ private struct EmptyEditorView: View {
                 }
                 shortcut("Open Another Project", keys: "⌘O")
                 if !workspace.isStandalone {
-                    shortcut("Toggle Sidebar", keys: "⌃⌘S")
+                    shortcut("Toggle Left Sidebar", keys: "⌃⌘S")
                 }
             }
             .font(.callout)
