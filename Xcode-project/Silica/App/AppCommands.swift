@@ -6,6 +6,8 @@ struct AppCommands: Commands {
     /// `focusedSceneValue` came back nil while the editor's NSTextView had focus.
     @ObservedObject private var keyWorkspace = KeyWorkspace.shared
     private var workspace: WorkspaceModel? { keyWorkspace.current }
+    /// The key window shows a project, not a file on its own.
+    private var hasProject: Bool { workspace?.isStandalone == false }
     @ObservedObject private var updater = AppUpdater.shared
 
     private var recents: RecentProjectsStore { .shared }
@@ -59,11 +61,11 @@ struct AppCommands: Commands {
             Button("New File in Project…") {
                 workspace?.beginNewItem(isDirectory: false)
             }
-            .disabled(workspace?.isStandalone != false)
+            .disabled(!hasProject)
 
             Button("New Folder") { workspace?.beginNewItem(isDirectory: true) }
                 .keyboardShortcut("n", modifiers: [.command, .option])
-                .disabled(workspace?.isStandalone != false)
+                .disabled(!hasProject)
 
             Divider()
 
@@ -83,7 +85,7 @@ struct AppCommands: Commands {
 
             Button("Quick Open…") { workspace?.toggleQuickOpen() }
                 .keyboardShortcut("p")
-                .disabled(workspace?.isStandalone != false)
+                .disabled(!hasProject)
 
             Divider()
 
@@ -136,7 +138,7 @@ struct AppCommands: Commands {
                 workspace?.toggleSidebar()
             }
             .keyboardShortcut("s", modifiers: [.control, .command])
-            .disabled(workspace?.isStandalone != false)
+            .disabled(!hasProject)
 
             Button(
                 workspace?.isRightSidebarVisible == true
@@ -151,22 +153,22 @@ struct AppCommands: Commands {
             // ⇧⌘E, ⇧⌘F and ⇧⌘S are also handled by KeyWorkspace.installKeyboardShortcuts().
             Button("Explorer") { workspace?.showExplorer() }
                 .keyboardShortcut("e", modifiers: [.command, .shift])
-                .disabled(workspace?.isStandalone != false)
+                .disabled(!hasProject)
 
             Button("Find in Project") { workspace?.showSearch() }
                 .keyboardShortcut("f", modifiers: [.command, .shift])
-                .disabled(workspace?.isStandalone != false)
+                .disabled(!hasProject)
 
             Button("Replace in Project") { workspace?.showReplace() }
-                .disabled(workspace?.isStandalone != false)
+                .disabled(!hasProject)
 
             Button("Filter Files") { workspace?.focusTreeFilter() }
                 .keyboardShortcut("j", modifiers: [.command, .option])
-                .disabled(workspace?.isStandalone != false)
+                .disabled(!hasProject)
 
             Button("Refresh Explorer") { workspace?.refresh() }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
-                .disabled(workspace?.isStandalone != false)
+                .disabled(!hasProject)
 
             Divider()
 

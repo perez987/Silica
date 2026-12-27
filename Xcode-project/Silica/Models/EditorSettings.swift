@@ -60,10 +60,7 @@ final class EditorSettings {
         didSet {
             guard fontFamily != oldValue else { return }
             store(fontFamily, Key.fontFamily, isDefault: fontFamily == nil)
-            NotificationCenter.default.post(
-                name: .editorSettingsDidChange,
-                object: self
-            )
+            post(.editorSettingsDidChange)
         }
     }
 
@@ -90,10 +87,7 @@ final class EditorSettings {
         didSet {
             guard wrapsLines != oldValue else { return }
             store(wrapsLines, Key.wrapsLines, isDefault: wrapsLines)
-            NotificationCenter.default.post(
-                name: .editorWrapDidChange,
-                object: self
-            )
+            post(.editorWrapDidChange)
         }
     }
 
@@ -102,10 +96,7 @@ final class EditorSettings {
         didSet {
             guard tabWidth != oldValue else { return }
             store(tabWidth, Key.tabWidth, isDefault: tabWidth == 4)
-            NotificationCenter.default.post(
-                name: .editorSettingsDidChange,
-                object: self
-            )
+            post(.editorSettingsDidChange)
         }
     }
 
@@ -118,10 +109,7 @@ final class EditorSettings {
                 Key.indentsWithTabs,
                 isDefault: !indentsWithTabs
             )
-            NotificationCenter.default.post(
-                name: .editorSettingsDidChange,
-                object: self
-            )
+            post(.editorSettingsDidChange)
         }
     }
 
@@ -133,10 +121,7 @@ final class EditorSettings {
                 Key.showsLineNumbers,
                 isDefault: showsLineNumbers
             )
-            NotificationCenter.default.post(
-                name: .editorSettingsDidChange,
-                object: self
-            )
+            post(.editorSettingsDidChange)
         }
     }
 
@@ -150,10 +135,7 @@ final class EditorSettings {
                 Key.showsFoldingRibbon,
                 isDefault: showsFoldingRibbon
             )
-            NotificationCenter.default.post(
-                name: .editorSettingsDidChange,
-                object: self
-            )
+            post(.editorSettingsDidChange)
         }
     }
 
@@ -165,10 +147,7 @@ final class EditorSettings {
                 Key.showsIndentGuides,
                 isDefault: showsIndentGuides
             )
-            NotificationCenter.default.post(
-                name: .editorSettingsDidChange,
-                object: self
-            )
+            post(.editorSettingsDidChange)
         }
     }
 
@@ -177,10 +156,7 @@ final class EditorSettings {
         didSet {
             guard showsMinimap != oldValue else { return }
             store(showsMinimap, Key.showsMinimap, isDefault: !showsMinimap)
-            NotificationCenter.default.post(
-                name: .editorSettingsDidChange,
-                object: self
-            )
+            post(.editorSettingsDidChange)
         }
     }
 
@@ -218,10 +194,7 @@ final class EditorSettings {
                 Key.syntaxTheme,
                 isDefault: syntaxTheme == .default
             )
-            NotificationCenter.default.post(
-                name: .syntaxThemeDidChange,
-                object: self
-            )
+            post(.syntaxThemeDidChange)
         }
     }
 
@@ -390,6 +363,10 @@ final class EditorSettings {
         }
     }
 
+    private func post(_ name: Notification.Name) {
+        NotificationCenter.default.post(name: name, object: self)
+    }
+
     // MARK: Font
 
     func increaseFontSize() { setFontSize(fontSize + 1) }
@@ -405,10 +382,7 @@ final class EditorSettings {
             Key.fontSize,
             isDefault: size == Self.defaultFontSize
         )
-        NotificationCenter.default.post(
-            name: .editorFontSizeDidChange,
-            object: self
-        )
+        post(.editorFontSizeDidChange)
     }
 
     private static func clamped(

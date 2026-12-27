@@ -44,7 +44,9 @@ enum CommandLineTool {
     /// path there breaks as soon as the app quits.
     static var unavailableReason: String? {
         guard script != nil else {
-            return "This copy of Silica doesn’t include the command."
+            return String(
+                localized: "This copy of Silica doesn’t include the command."
+            )
         }
         let volumeIsReadOnly =
             (try? Bundle.main.bundleURL.resourceValues(forKeys: [
@@ -53,7 +55,9 @@ enum CommandLineTool {
         if volumeIsReadOnly
             || Bundle.main.bundlePath.contains("/AppTranslocation/")
         {
-            return "Move Silica to the Applications folder first."
+            return String(
+                localized: "Move Silica to the Applications folder first."
+            )
         }
         return nil
     }
@@ -72,10 +76,13 @@ enum CommandLineTool {
             != nil
         if !existingIsLink, fileManager.fileExists(atPath: linkPath) {
             let alert = NSAlert()
-            alert.messageText =
-                "There’s already a different “\(name)” in \(installFolder)."
-            alert.informativeText =
-                "Move or remove \(linkPath), then try again."
+            alert.messageText = String(
+                localized:
+                    "There’s already a different “\(name)” in \(installFolder)."
+            )
+            alert.informativeText = String(
+                localized: "Move or remove \(linkPath), then try again."
+            )
             alert.runModal()
             return
         }
@@ -111,8 +118,10 @@ enum CommandLineTool {
     {
         let command =
             "/bin/mkdir -p \(shellQuoted(installFolder)) && /bin/ln -sf \(shellQuoted(target)) \(shellQuoted(linkPath))"
-        let prompt =
-            "Silica wants to install the “\(name)” command in \(installFolder)."
+        let prompt = String(
+            localized:
+                "Silica wants to install the “\(name)” command in \(installFolder)."
+        )
         return await Task.detached(priority: .userInitiated) {
             let process = Process()
             process.executableURL = URL(filePath: "/usr/bin/osascript")
@@ -151,11 +160,14 @@ enum CommandLineTool {
             command = "sudo mkdir -p \(installFolder) && " + command
         }
         let alert = NSAlert()
-        alert.messageText = "The command couldn’t be installed."
+        alert.messageText = String(
+            localized: "The command couldn’t be installed."
+        )
         alert.informativeText =
-            "Run this in Terminal to install it:\n\n\(command)"
-        alert.addButton(withTitle: "Copy Command")
-        alert.addButton(withTitle: "Cancel")
+            String(localized: "Run this in Terminal to install it:")
+            + "\n\n\(command)"
+        alert.addButton(withTitle: String(localized: "Copy Command"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
         if alert.runModal() == .alertFirstButtonReturn {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(command, forType: .string)

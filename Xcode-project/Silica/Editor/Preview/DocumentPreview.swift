@@ -54,12 +54,9 @@ final class DocumentPreview: NSObject, WKNavigationDelegate {
             readAccessURL ?? fileURL.deletingLastPathComponent()
 
         let configuration = WKWebViewConfiguration()
-        if format == .html {
-            configuration.defaultWebpagePreferences.allowsContentJavaScript =
-                true
-        } else {
-            configuration.defaultWebpagePreferences.allowsContentJavaScript =
-                false
+        configuration.defaultWebpagePreferences.allowsContentJavaScript =
+            format == .html
+        if format != .html {
             configuration.setURLSchemeHandler(
                 LocalFileSchemeHandler(),
                 forURLScheme: Self.scheme
@@ -270,7 +267,8 @@ final class DocumentPreview: NSObject, WKNavigationDelegate {
         loadPage(html)
     }
 
-    private func accessDidFail(_ navigation: WKNavigation?) {
+    private func navigationDidFail(_ navigation: WKNavigation?) {
+        if navigation === pageNavigation { isStartingPage = false }
         guard let navigation, navigation === accessNavigation else { return }
         hasReadAccess = false
         showPendingHTML()
@@ -329,8 +327,7 @@ final class DocumentPreview: NSObject, WKNavigationDelegate {
         didFail navigation: WKNavigation!,
         withError error: any Error
     ) {
-        if navigation === pageNavigation { isStartingPage = false }
-        accessDidFail(navigation)
+        navigationDidFail(navigation)
     }
 
     func webView(
@@ -338,8 +335,7 @@ final class DocumentPreview: NSObject, WKNavigationDelegate {
         didFailProvisionalNavigation navigation: WKNavigation!,
         withError error: any Error
     ) {
-        if navigation === pageNavigation { isStartingPage = false }
-        accessDidFail(navigation)
+        navigationDidFail(navigation)
     }
 
     func webView(
@@ -371,48 +367,48 @@ final class DocumentPreview: NSObject, WKNavigationDelegate {
                 return
             }
             if url.isFileURL {
-                let target = URL(filePath: url.path(percentEncoded: false))
-                var isDirectory: ObjCBool = false
-                if FileManager.default.fileExists(
-                    atPath: target.path(percentEncoded: false),
-                    isDirectory: &isDirectory
-                ), !isDirectory.boolValue {
-                    onOpenFile?(target)
-                }
-            } else if ["http", "https", "mailto"].contains(
-                url.scheme?.lowercased()
-            ) {
-                NSWorkspace.shared.open(url)
+                openFile(atPath: url.path(percentEncoded: false))
+            } else {
+                openExternalLink(url)
             }
             return
         }
 
         if url.scheme == Self.scheme {
             let path = url.path(percentEncoded: false)
-            if let fragment = url.fragment,
+            if let fragment = url.fragment(percentEncoded: false),
                 path == baseURL.path(percentEncoded: false)
                     || path == fileURL.path(percentEncoded: false)
             {
                 // An #anchor in this document.
-                let id = fragment.replacingOccurrences(of: "\\", with: "\\\\")
-                    .replacingOccurrences(of: "'", with: "\\'")
-                webView.evaluateJavaScript(
-                    "document.getElementById('\(id)')?.scrollIntoView()",
+                webView.callAsyncJavaScript(
+                    "document.getElementById(id)?.scrollIntoView()",
+                    arguments: ["id": fragment],
                     in: nil,
                     in: .defaultClient
                 ) { _ in }
                 return
             }
-            let target = URL(filePath: path)
-            var isDirectory: ObjCBool = false
-            if FileManager.default.fileExists(
-                atPath: target.path(percentEncoded: false),
-                isDirectory: &isDirectory
-            ), !isDirectory.boolValue {
-                onOpenFile?(target)
-            }
-        } else if ["http", "https", "mailto"].contains(url.scheme?.lowercased())
-        {
+            openFile(atPath: path)
+        } else {
+            openExternalLink(url)
+        }
+    }
+
+    /// Opens a linked file in the project, unless it's a folder or isn't there.
+    private func openFile(atPath path: String) {
+        let target = URL(filePath: path)
+        var isDirectory: ObjCBool = false
+        if FileManager.default.fileExists(
+            atPath: target.path(percentEncoded: false),
+            isDirectory: &isDirectory
+        ), !isDirectory.boolValue {
+            onOpenFile?(target)
+        }
+    }
+
+    private func openExternalLink(_ url: URL) {
+        if ["http", "https", "mailto"].contains(url.scheme?.lowercased()) {
             NSWorkspace.shared.open(url)
         }
     }

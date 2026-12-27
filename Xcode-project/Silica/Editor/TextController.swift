@@ -283,12 +283,14 @@ final class TextController: NSObject, NSTextViewDelegate {
 
     // MARK: Wrapping
 
+    private var gutterWidth: CGFloat {
+        scrollView.rulersVisible ? (lineNumbers?.ruleThickness ?? 0) : 0
+    }
+
     /// Wraps lines to the view's width, or lets them run on and scroll sideways.
     @objc private func applyWrapping() {
         // The gutter floats over the scrolling area, so it isn't counted out of contentSize.
-        let gutter =
-            scrollView.rulersVisible ? (lineNumbers?.ruleThickness ?? 0) : 0
-        let width = max(0, scrollView.contentSize.width - gutter)
+        let width = max(0, scrollView.contentSize.width - gutterWidth)
         if EditorSettings.shared.wrapsLines {
             textView.isHorizontallyResizable = false
             textView.autoresizingMask = [.width]
@@ -326,10 +328,8 @@ final class TextController: NSObject, NSTextViewDelegate {
     @objc private func updateGutterMask() {
         // Called as the view scrolls.
         finishFoldAnimation()
-        let gutter =
-            scrollView.rulersVisible ? (lineNumbers?.ruleThickness ?? 0) : 0
         textView.maskOutGutter(
-            startingAt: scrollView.contentView.bounds.minX + gutter
+            startingAt: scrollView.contentView.bounds.minX + gutterWidth
         )
     }
 
@@ -339,6 +339,10 @@ final class TextController: NSObject, NSTextViewDelegate {
     private var pendingTopLine: Int?
     /// The top line when the view last left the screen (another tab was shown).
     private var lastTopLine: Int?
+    /// The same place more exactly, to go back to once the view is on screen again.
+    /// Its scroll position won't do: the view comes back at the full width of the card
+    /// before a preview takes its part of it, and the lines wrap elsewhere meanwhile.
+    private var returnPlace: Double?
     /// A line or a match to go to once the view is on screen.
     private var pendingJump: (() -> Void)?
 
@@ -356,26 +360,32 @@ final class TextController: NSObject, NSTextViewDelegate {
 
     /// Called when the editor appears in the card.
     func didAppear() {
+        let place = returnPlace
+        returnPlace = nil
         if let jump = pendingJump {
             pendingJump = nil
             jump()
-            return
+        } else if let line = pendingTopLine {
+            pendingTopLine = nil
+            scroll(toLine: line)
+        } else if let place, place >= 1 {
+            // Above the first line, the view is at the top whatever the width.
+            scroll(toTopPlace: place)
         }
-        guard let line = pendingTopLine else { return }
-        pendingTopLine = nil
-        scroll(toLine: line)
     }
 
     /// Runs `jump`, which goes to a place in the text, once the view is on screen:
     /// it may be about to take over from the preview. Any saved place gives way.
     private func jumpWhenShown(_ jump: @escaping () -> Void) {
         pendingTopLine = nil
+        returnPlace = nil
         if view.window == nil { pendingJump = jump } else { jump() }
     }
 
     /// Called just before another tab's editor, or a preview, replaces this one.
     func willDisappear() {
         lastTopLine = topVisibleLine()
+        returnPlace = topPlace
     }
 
     /// The top line to save, whether or not the editor is on screen.
@@ -483,23 +493,11 @@ final class TextController: NSObject, NSTextViewDelegate {
 
     /// Scrolls so the 1-based `line` is in the middle of the editor.
     func center(line: Int) {
-        guard let layoutManager = textView.textLayoutManager,
-            let contentManager = layoutManager.textContentManager,
-            let location = contentManager.location(
-                layoutManager.documentRange.location,
-                offsetBy: folding.visibleOffset(
-                    for: offset(ofLine: line)
-                )
-            ),
-            let range = NSTextRange(
-                location: layoutManager.documentRange.location,
-                end: location
-            )
+        guard let location = layOutText(to: offset(ofLine: line)),
+            let frame = textView.textLayoutManager?.textLayoutFragment(
+                for: location
+            )?.layoutFragmentFrame
         else { return }
-        layoutManager.ensureLayout(for: range)
-        guard let fragment = layoutManager.textLayoutFragment(for: location)
-        else { return }
-        let frame = fragment.layoutFragmentFrame
         let midY =
             frame.minY + textView.textContainerOrigin.y + min(frame.height, 20)
             / 2
@@ -551,7 +549,8 @@ final class TextController: NSObject, NSTextViewDelegate {
     /// text once the lines have wrapped to another width.
     var topPlace: Double {
         // The editor may be on its way to a line, as when it joins the preview.
-        pendingTopLine.map(Double.init) ?? position(atY: scrollY)
+        pendingTopLine.map(Double.init) ?? returnPlace
+            ?? position(atY: scrollY)
     }
 
     func scroll(toTopPlace place: Double) {
@@ -621,31 +620,39 @@ final class TextController: NSObject, NSTextViewDelegate {
     private func y(atPosition position: Double) -> CGFloat {
         let top = textView.textContainerOrigin.y
         if position < 1 { return top * max(position, 0) }
-        guard let layoutManager = textView.textLayoutManager,
-            let contentManager = layoutManager.textContentManager
-        else { return 0 }
-        let start = layoutManager.documentRange.location
         let line = min(Int(position), lineCount)
-        guard
-            let location = contentManager.location(
-                start,
-                offsetBy: folding.visibleOffset(
-                    for: offset(ofLine: line)
-                )
-            ),
-            let range = NSTextRange(location: start, end: location)
-        else { return 0 }
-        layoutManager.ensureLayout(for: range)
+        guard let location = layOutText(to: offset(ofLine: line)) else {
+            return 0
+        }
         if line == lineCount {
             let last = lastLineMinY
             return last + (textView.frame.height - last)
                 * min((position - Double(line)) / 2, 1)
         }
         guard
-            let frame = layoutManager.textLayoutFragment(for: location)?
-                .layoutFragmentFrame
+            let frame = textView.textLayoutManager?.textLayoutFragment(
+                for: location
+            )?.layoutFragmentFrame
         else { return 0 }
         return top + frame.minY + frame.height * (position - Double(line))
+    }
+
+    /// Lays out the text down to `offset`, or to the line it's folded under, and gives
+    /// the location there.
+    private func layOutText(to offset: Int) -> (any NSTextLocation)? {
+        guard let layoutManager = textView.textLayoutManager,
+            let contentManager = layoutManager.textContentManager
+        else { return nil }
+        let start = layoutManager.documentRange.location
+        guard
+            let location = contentManager.location(
+                start,
+                offsetBy: folding.visibleOffset(for: offset)
+            ),
+            let range = NSTextRange(location: start, end: location)
+        else { return nil }
+        layoutManager.ensureLayout(for: range)
+        return location
     }
 
     /// Where the last line starts. It counts for the margin under it too, up to
@@ -738,11 +745,11 @@ final class TextController: NSObject, NSTextViewDelegate {
         textView.needsDisplay = true
     }
 
-    /// Font family, tab width, line numbers or indent guides changed in Settings.
     @objc private func syntaxThemeDidChange() {
         highlighter?.highlightNow()
     }
 
+    /// Font family, tab width, line numbers or indent guides changed in Settings.
     @objc private func settingsDidChange() {
         let settings = EditorSettings.shared
         fontSizeDidChange()
@@ -841,7 +848,7 @@ final class TextController: NSObject, NSTextViewDelegate {
         {
             textView.replaceCharacters(in: range, with: replacement)
             textView.didChangeText()
-            textView.undoManager?.setActionName("Revert")
+            textView.undoManager?.setActionName(String(localized: "Revert"))
         }
     }
 
@@ -896,20 +903,10 @@ final class TextController: NSObject, NSTextViewDelegate {
             )
             current += 1
         }
-        offset = folding.visibleOffset(for: offset)
-        guard let layoutManager = textView.textLayoutManager,
-            let contentManager = layoutManager.textContentManager,
-            let location = contentManager.location(
-                layoutManager.documentRange.location,
-                offsetBy: offset
-            ),
-            let range = NSTextRange(
-                location: layoutManager.documentRange.location,
-                end: location
-            )
-        else { return }
-        layoutManager.ensureLayout(for: range)
-        if let fragment = layoutManager.textLayoutFragment(for: location) {
+        guard let location = layOutText(to: offset) else { return }
+        if let fragment = textView.textLayoutManager?.textLayoutFragment(
+            for: location
+        ) {
             // Fragment frames don't include the text container's inset; the view does.
             // Matches `topVisibleLine()`, so saving and restoring doesn't drift.
             textView.scroll(

@@ -146,8 +146,14 @@ final class MinimapView: NSView {
         drawSelection(in: context, metrics: metrics)
         drawText(storage, in: context, metrics: metrics, dirtyRect: dirtyRect)
 
-        let sliderOpacity: CGFloat =
-            drag != nil ? 0.16 : isHovering ? 0.11 : 0.07
+        let sliderOpacity: CGFloat
+        if drag != nil {
+            sliderOpacity = 0.16
+        } else if isHovering {
+            sliderOpacity = 0.11
+        } else {
+            sliderOpacity = 0.07
+        }
         context.setFillColor(
             NSColor.labelColor.withAlphaComponent(sliderOpacity).cgColor
         )
@@ -169,30 +175,26 @@ final class MinimapView: NSView {
     private func drawSelection(in context: CGContext, metrics: Metrics) {
         guard let controller else { return }
         let selection = controller.textView.selectedRange()
-        let accent = NSColor.controlAccentColor
         let cursorRow = metrics.lines.row(
             ofLine: controller.lineNumber(at: selection.location)
         )
 
+        var height = rowHeight
+        var opacity: CGFloat = 0.6
         if selection.length > 0 {
             let lastRow = metrics.lines.row(
                 ofLine: controller.lineNumber(
                     at: max(selection.location, NSMaxRange(selection) - 1)
                 )
             )
-            let top = CGFloat(cursorRow) * rowHeight - metrics.offset
-            let height = CGFloat(lastRow - cursorRow + 1) * rowHeight
-            context.setFillColor(accent.withAlphaComponent(0.25).cgColor)
-            context.fill(
-                NSRect(x: 0, y: top, width: bounds.width, height: height)
-            )
-        } else {
-            let top = CGFloat(cursorRow) * rowHeight - metrics.offset
-            context.setFillColor(accent.withAlphaComponent(0.6).cgColor)
-            context.fill(
-                NSRect(x: 0, y: top, width: bounds.width, height: rowHeight)
-            )
+            height = CGFloat(lastRow - cursorRow + 1) * rowHeight
+            opacity = 0.25
         }
+        let top = CGFloat(cursorRow) * rowHeight - metrics.offset
+        context.setFillColor(
+            NSColor.controlAccentColor.withAlphaComponent(opacity).cgColor
+        )
+        context.fill(NSRect(x: 0, y: top, width: bounds.width, height: height))
     }
 
     /// One block per non-blank character, merged into runs of the same color.

@@ -19,10 +19,6 @@ struct TerminalLink: Equatable {
         spans.first { $0.row == row }?.columns
     }
 
-    func contains(column: Int, row: Int) -> Bool {
-        columns(inRow: row)?.contains(column) == true
-    }
-
     /// Where the link leads, to show before it's followed: a program can put a link
     /// on any text, so the text itself doesn't say.
     var destination: String {
@@ -115,14 +111,12 @@ extension TerminalView {
     ) {
         guard modifiers.contains(.command), let window, window.isKeyWindow
         else {
-            hoveredLink = nil
-            probedLinkCell = nil
+            clearHoveredLink()
             return
         }
         let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
         guard visibleRect.contains(point) else {
-            hoveredLink = nil
-            probedLinkCell = nil
+            clearHoveredLink()
             return
         }
         let cell = cell(at: point)
@@ -131,14 +125,18 @@ extension TerminalView {
         hoveredLink = link(at: point)
     }
 
+    func clearHoveredLink() {
+        hoveredLink = nil
+        probedLinkCell = nil
+    }
+
     override func flagsChanged(with event: NSEvent) {
         super.flagsChanged(with: event)
         updateHoveredLink(modifiers: event.modifierFlags)
     }
 
     override func mouseExited(with event: NSEvent) {
-        hoveredLink = nil
-        probedLinkCell = nil
+        clearHoveredLink()
     }
 
     // MARK: Opening
@@ -185,38 +183,27 @@ extension TerminalView {
     private func gridCell(at position: Position) -> (
         ref: GhosttyGridRef, cell: GhosttyCell
     )? {
-        guard let terminal = session?.terminal else { return nil }
-        let coordinate = GhosttyPointCoordinate(
-            x: UInt16(clamping: position.column),
-            y: UInt32(clamping: position.row)
-        )
-        var ref = GhosttyGridRef()
         var cell: GhosttyCell = 0
-        guard
-            ghostty_terminal_grid_ref(
-                terminal,
-                GhosttyPoint(
-                    tag: GHOSTTY_POINT_TAG_VIEWPORT,
-                    value: .init(coordinate: coordinate)
-                ),
-                &ref
-            ) == GHOSTTY_SUCCESS,
+        guard var ref = gridRef(at: position),
             ghostty_grid_ref_cell(&ref, &cell) == GHOSTTY_SUCCESS
         else { return nil }
         return (ref, cell)
     }
 
-    private static func isSpacer(_ cell: GhosttyCell) -> Bool {
+    private static func wideness(of cell: GhosttyCell) -> GhosttyCellWide {
         var wide = GHOSTTY_CELL_WIDE_NARROW
         ghostty_cell_get(cell, GHOSTTY_CELL_DATA_WIDE, &wide)
+        return wide
+    }
+
+    private static func isSpacer(_ cell: GhosttyCell) -> Bool {
+        let wide = wideness(of: cell)
         return wide == GHOSTTY_CELL_WIDE_SPACER_TAIL
             || wide == GHOSTTY_CELL_WIDE_SPACER_HEAD
     }
 
     private static func isWide(_ cell: GhosttyCell) -> Bool {
-        var wide = GHOSTTY_CELL_WIDE_NARROW
-        ghostty_cell_get(cell, GHOSTTY_CELL_DATA_WIDE, &wide)
-        return wide == GHOSTTY_CELL_WIDE_WIDE
+        wideness(of: cell) == GHOSTTY_CELL_WIDE_WIDE
     }
 
     /// Whether the line in `row` carries on in the row below, having reached the

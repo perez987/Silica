@@ -343,10 +343,13 @@ nonisolated struct OutlineStatementScanner {
             return Declaration(title: title, kind: .rule, location: location)
         }
         var head = rawHead
-        for regex in isCFamily
-            ? Heads.cDecorations
-            : language == .csharp ? Heads.csharpDecorations : Heads.annotations
-        {
+        let decorations: [NSRegularExpression]
+        switch language {
+        case .c, .cpp, .objectiveC: decorations = Heads.cDecorations
+        case .csharp: decorations = Heads.csharpDecorations
+        default: decorations = Heads.annotations
+        }
+        for regex in decorations {
             head = Self.blanking(regex, in: head)
         }
         if isCFamily, let method = objectiveCMethod(in: head) { return method }

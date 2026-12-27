@@ -7,8 +7,8 @@
 #   ./Scripts/release.sh                    full run: archive, export, notarize app, DMG
 #   DMG_ONLY=1 ./Scripts/release.sh         reuse the app already notarized in the cache
 #                                                 and only rebuild, sign and notarize the DMG
-#   ALLOW_DiRTY=1 ./Scripts/release.sh      build even with uncommitted changes (test DMG only: 
-#                                                `publish.sh` refuses to publish it)
+#   ALLOW_DIRTY=1 ./Scripts/release.sh      build even with uncommitted changes in Xcode-project
+#                                                 or Scripts (test DMG only: publish.sh refuses it)
 #   DMG_TOOL=node ./Scripts/release.sh      choose how the DMG is made (see below)
 #
 # DMG_TOOL:
@@ -50,6 +50,9 @@ DIST="$REPO_ROOT/Distribute"
 APP_PATH="$WORK/export/$APP.app"
 DMG_TOOL="${DMG_TOOL:-appdmg}"
 DMG_ONLY="${DMG_ONLY:-0}"
+ALLOW_DIRTY="${ALLOW_DIRTY:-0}"
+# Left while the cached app or its DMG comes from uncommitted changes, for publish.sh to see.
+DIRTY_MARK="$WORK/built-with-uncommitted-changes"
 
 # DMG window layout, in points; icon x/y are icon centres measured from the top left.
 # Icons sit high so that with Finder's path bar shown the icons and their names still fit.
@@ -57,6 +60,14 @@ WIN_W=600 WIN_H=320 ICON_SIZE=128 ICON_Y=105 APP_X=150 LINK_X=450
 BG="$WORK/arrow/background.png"; BG2="$WORK/arrow/background@2x.png"
 
 # --- Checks ---------------------------------------------------------------------------------
+# Only what ends up in the DMG counts, not the README or appcast.xml.
+changes=$(git -C "$REPO_ROOT" status --porcelain -- Xcode-project Scripts)
+if [[ -n "$changes" && "$ALLOW_DIRTY" != 1 ]]; then
+  echo "There are uncommitted changes. Commit them first, or use ALLOW_DIRTY=1 for a test DMG:"
+  print -r -- "$changes"
+  exit 1
+fi
+
 security find-identity -v -p codesigning | grep -q "$IDENTITY" \
   || { echo "No \"$IDENTITY\" certificate in the keychain."; exit 1; }
 
@@ -102,6 +113,12 @@ BUILD=$(print -r -- "$settings" | awk -F' = ' '/ CURRENT_PROJECT_VERSION = /{pri
 [[ -n "$VERSION" && -n "$BUILD" ]] || { echo "Couldn't read the version from $PROJECT"; exit 1; }
 echo "==> $APP $VERSION ($BUILD), DMG made with $DMG_TOOL"
 mkdir -p "$WORK" "$DIST"
+# With DMG_ONLY=1 an earlier mark stays: the app is still the one from that run.
+if [[ -n "$changes" ]]; then
+  touch "$DIRTY_MARK"
+elif [[ "$DMG_ONLY" != 1 ]]; then
+  rm -f "$DIRTY_MARK"
+fi
 
 if [[ "$DMG_ONLY" == 1 ]]; then
   # --- Reuse the app from the last full run ---------------------------------------------------

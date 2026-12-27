@@ -715,9 +715,9 @@ extension TerminalView {
 // "selection gesture" and installs the selection that comes back.
 
 extension TerminalView {
-    private func gridRef(at point: CGPoint) -> GhosttyGridRef? {
+    /// The emulator's reference to a cell on the screen.
+    func gridRef(at cell: (column: Int, row: Int)) -> GhosttyGridRef? {
         guard let terminal = session?.terminal else { return nil }
-        let cell = cell(at: point)
         let coordinate = GhosttyPointCoordinate(
             x: UInt16(clamping: cell.column),
             y: UInt32(clamping: cell.row)
@@ -756,7 +756,7 @@ extension TerminalView {
         else { return }
         let point = convert(event.locationInWindow, from: nil)
         lastDragLocation = point
-        guard var ref = gridRef(at: point) else { return }
+        guard var ref = gridRef(at: cell(at: point)) else { return }
         var position = surfacePosition(point)
         // When and where, so that the gesture can tell a double click from two clicks.
         var time = UInt64(max(event.timestamp, 0) * 1_000_000_000)
@@ -811,7 +811,7 @@ extension TerminalView {
     private func continueSelection(isRectangle: Bool) {
         guard let session, let terminal = session.terminal,
             let selectionGesture, let selectionDrag,
-            var ref = gridRef(at: lastDragLocation)
+            var ref = gridRef(at: cell(at: lastDragLocation))
         else { return }
         var position = surfacePosition(lastDragLocation)
         var geometry = selectionGeometry
@@ -928,7 +928,8 @@ extension TerminalView {
         guard let terminal = session?.terminal, let selectionGesture,
             let selectionRelease
         else { return }
-        if var ref = gridRef(at: convert(event.locationInWindow, from: nil)) {
+        let point = convert(event.locationInWindow, from: nil)
+        if var ref = gridRef(at: cell(at: point)) {
             ghostty_selection_gesture_event_set(
                 selectionRelease,
                 GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REF,

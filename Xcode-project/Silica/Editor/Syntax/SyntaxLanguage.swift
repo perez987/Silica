@@ -197,6 +197,8 @@ private nonisolated enum P {
     static let hashComment = ##"(?:^|(?<=\s))#.*"##
     static let doubleString = ##""(?:\\.|[^"\\\n])*""##
     static let singleString = ##"'(?:\\.|[^'\\\n])*'"##
+    /// A character literal: a single-quoted string that isn't empty.
+    static let character = ##"'(?:\\.|[^'\\\n])+'"##
     static let tripleDouble = ##""""[\s\S]*?(?:"""|\z)"##
     static let tripleSingle = ##"'''[\s\S]*?(?:'''|\z)"##
     static let backtick = ##"`(?:\\.|[^`\\])*`"##
@@ -393,7 +395,7 @@ private nonisolated enum Grammars {
             SyntaxPattern(.comment, P.lineComment),
             SyntaxPattern(.string, P.backtick),
             SyntaxPattern(.string, P.doubleString),
-            SyntaxPattern(.string, ##"'(?:\\.|[^'\\\n])+'"##),
+            SyntaxPattern(.string, P.character),
         ]
     )
 
@@ -462,7 +464,7 @@ private nonisolated enum Grammars {
             SyntaxPattern(.comment, P.blockComment),
             SyntaxPattern(.comment, P.lineComment),
             SyntaxPattern(.string, ##"@?"(?:\\.|[^"\\\n])*""##),
-            SyntaxPattern(.string, ##"'(?:\\.|[^'\\\n])+'"##),
+            SyntaxPattern(.string, P.character),
         ]
     )
 
@@ -490,7 +492,7 @@ private nonisolated enum Grammars {
             SyntaxPattern(.comment, P.lineComment),
             SyntaxPattern(.string, P.tripleDouble),
             SyntaxPattern(.string, P.doubleString),
-            SyntaxPattern(.string, ##"'(?:\\.|[^'\\\n])+'"##),
+            SyntaxPattern(.string, P.character),
         ]
     )
 
@@ -519,7 +521,7 @@ private nonisolated enum Grammars {
             SyntaxPattern(.comment, P.lineComment),
             SyntaxPattern(.string, P.tripleDouble),
             SyntaxPattern(.string, P.doubleString),
-            SyntaxPattern(.string, ##"'(?:\\.|[^'\\\n])+'"##),
+            SyntaxPattern(.string, P.character),
         ]
     )
 
@@ -590,7 +592,7 @@ private nonisolated enum Grammars {
             SyntaxPattern(.comment, P.lineComment),
             SyntaxPattern(.string, ##"@"(?:""|[^"])*""##),
             SyntaxPattern(.string, ##"\$?"(?:\\.|[^"\\\n])*""##),
-            SyntaxPattern(.string, ##"'(?:\\.|[^'\\\n])+'"##),
+            SyntaxPattern(.string, P.character),
         ]
     )
 

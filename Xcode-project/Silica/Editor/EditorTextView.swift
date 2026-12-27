@@ -206,11 +206,10 @@ final class EditorTextView: NSTextView {
     /// fallen off the top line on screen, not for every caret scroll.
     override func scrollRangeToVisible(_ range: NSRange) {
         super.scrollRangeToVisible(range)
-        if enclosingScrollView?.isFindBarVisible == true,
-            window?.firstResponder !== self
-        {
-            textLayoutManager?.textViewportLayoutController.layoutViewport()
-        } else if viewportMissesTopLine() {
+        let isFinding =
+            enclosingScrollView?.isFindBarVisible == true
+            && window?.firstResponder !== self
+        if isFinding || viewportMissesTopLine() {
             textLayoutManager?.textViewportLayoutController.layoutViewport()
         }
     }
@@ -274,7 +273,11 @@ final class EditorTextView: NSTextView {
 
     // MARK: Gutter mask
 
-    private var gutterMask: CALayer?
+    private lazy var gutterMask: CALayer = {
+        let mask = CALayer()
+        mask.backgroundColor = NSColor.black.cgColor
+        return mask
+    }()
 
     /// Hides everything left of `minX` (in this view's coordinates): the part of the
     /// text under the line-number gutter when scrolled sideways.
@@ -284,14 +287,7 @@ final class EditorTextView: NSTextView {
             if layer.mask != nil { layer.mask = nil }
             return
         }
-        let mask =
-            gutterMask
-            ?? {
-                let mask = CALayer()
-                mask.backgroundColor = NSColor.black.cgColor
-                gutterMask = mask
-                return mask
-            }()
+        let mask = gutterMask
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         mask.frame = CGRect(

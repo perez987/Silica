@@ -117,4 +117,10 @@ Bug reports, ideas and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIB
 
 ## License
 
-Silica is released under the [MIT License](LICENSE). It includes [swift-markdown](https://github.com/swiftlang/swift-markdown), [swift-cmark](https://github.com/swiftlang/swift-cmark), [Sparkle](https://sparkle-project.org) and [libghostty-vt](https://lib.ghostty.org), whose licenses are in `Xcode-project/Silica/Resources/Licenses` and in Settings › About.
+Silica is released under the [MIT License](LICENSE). It includes:
+- [swift-markdown](https://github.com/swiftlang/swift-markdown)
+- [swift-cmark](https://github.com/swiftlang/swift-cmark)
+- [Sparkle](https://sparkle-project.org)
+- [libghostty-vt](https://lib.ghostty.org)
+
+whose licenses are in `Xcode-project/Silica/Resources/Licenses` and in `Settings → About`.

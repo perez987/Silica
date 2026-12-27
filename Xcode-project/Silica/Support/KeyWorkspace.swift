@@ -141,28 +141,20 @@ struct KeyWindowTracker: NSViewRepresentable {
             workspace?.window = window
             NotificationCenter.default.addObserver(
                 self,
-                selector: #selector(windowDidBecomeKey),
+                selector: #selector(windowKeyStatusDidChange),
                 name: NSWindow.didBecomeKeyNotification,
                 object: window
             )
             NotificationCenter.default.addObserver(
                 self,
-                selector: #selector(windowDidResignKey),
+                selector: #selector(windowKeyStatusDidChange),
                 name: NSWindow.didResignKeyNotification,
                 object: window
             )
-            if let workspace {
-                KeyWorkspace.shared.scheduleUpdate(for: workspace)
-            }
+            windowKeyStatusDidChange()
         }
 
-        @objc private func windowDidBecomeKey() {
-            if let workspace {
-                KeyWorkspace.shared.scheduleUpdate(for: workspace)
-            }
-        }
-
-        @objc private func windowDidResignKey() {
+        @objc private func windowKeyStatusDidChange() {
             if let workspace {
                 KeyWorkspace.shared.scheduleUpdate(for: workspace)
             }

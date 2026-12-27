@@ -16,10 +16,7 @@ final class LineNumberRulerView: NSRulerView {
     private var lineStarts: [Int] = [0]
     private var lineStartsAreStale = true
 
-    private var font = NSFont.monospacedDigitSystemFont(
-        ofSize: 11,
-        weight: .regular
-    )
+    private var font: NSFont
     private let leadingPadding: CGFloat = 6
     private let trailingPadding: CGFloat = 6
 
@@ -40,8 +37,8 @@ final class LineNumberRulerView: NSRulerView {
         editorFontSize: CGFloat
     ) {
         self.textView = textView
-        super.init(scrollView: scrollView, orientation: .verticalRuler)
         font = Self.font(forEditorSize: editorFontSize)
+        super.init(scrollView: scrollView, orientation: .verticalRuler)
         clientView = textView
         reservedThicknessForMarkers = 0
         reservedThicknessForAccessoryView = 0
@@ -96,13 +93,7 @@ final class LineNumberRulerView: NSRulerView {
     /// The 1-based line containing the UTF-16 `offset`.
     func lineNumber(at offset: Int) -> Int {
         rebuildLineStartsIfNeeded()
-        var low = 0
-        var high = lineStarts.count - 1
-        while low < high {
-            let mid = (low + high + 1) / 2
-            if lineStarts[mid] <= offset { low = mid } else { high = mid - 1 }
-        }
-        return low + 1
+        return lineIndex(for: offset) + 1
     }
 
     /// Where the 1-based `line` starts, clamped to the last line.
@@ -129,6 +120,7 @@ final class LineNumberRulerView: NSRulerView {
         var line: Int
         var minY: CGFloat
         var maxY: CGFloat
+        var midY: CGFloat { (minY + maxY) / 2 }
     }
 
     /// Draws numbers and the ribbon only; skipping `super` keeps the ruler's default background off the glass.
@@ -264,11 +256,7 @@ final class LineNumberRulerView: NSRulerView {
                 with: SyntaxTheme.foldingRibbon
             )
             if folding.isFolded(region), let top = extent.top {
-                drawChevron(
-                    "chevron.right",
-                    in: strip,
-                    midY: (top.minY + top.maxY) / 2
-                )
+                drawChevron("chevron.right", in: strip, midY: top.midY)
             }
         }
         // Over the others, with arrows at the ends that show which way they'd go.
@@ -283,26 +271,14 @@ final class LineNumberRulerView: NSRulerView {
         )
         if folding.isFolded(pointedOut) {
             if let top = extent.top {
-                drawChevron(
-                    "chevron.right",
-                    in: strip,
-                    midY: (top.minY + top.maxY) / 2
-                )
+                drawChevron("chevron.right", in: strip, midY: top.midY)
             }
         } else {
             if let top = extent.top {
-                drawChevron(
-                    "chevron.down",
-                    in: strip,
-                    midY: (top.minY + top.maxY) / 2
-                )
+                drawChevron("chevron.down", in: strip, midY: top.midY)
             }
             if let bottom = extent.bottom {
-                drawChevron(
-                    "chevron.up",
-                    in: strip,
-                    midY: (bottom.minY + bottom.maxY) / 2
-                )
+                drawChevron("chevron.up", in: strip, midY: bottom.midY)
             }
         }
     }

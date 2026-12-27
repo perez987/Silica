@@ -38,11 +38,7 @@ nonisolated enum SyntaxTheme: String, CaseIterable, Identifiable, Sendable {
     static let currentLineNumber = dynamic(light: 0x3C3C43, dark: 0xF2F2F7)
 
     /// Indent guides: a faint line that reads on the glass card in both appearances.
-    static let indentGuide = NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            ? NSColor(white: 1, alpha: 0.12)
-            : NSColor(white: 0, alpha: 0.10)
-    }
+    static let indentGuide = translucent(light: 0.10, dark: 0.12)
 
     /// The folding ribbon beside a block. Drawn once for each block a line is in, so
     /// deeper ones come out darker.

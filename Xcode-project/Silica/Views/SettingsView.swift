@@ -123,8 +123,10 @@ private struct GeneralSettingsPane: View {
     /// While the password prompt is up, so a second click doesn't raise another.
     @State private var isInstallingCommand = false
 
-    private let commandHint =
-        "Open a project from the terminal with “silica .”, or a file with “silica <file>”."
+    private let commandHint = String(
+        localized:
+            "Open a project from the terminal with “silica .”, or a file with “silica <file>”."
+    )
     var body: some View {
         Form {
             Section("Appearance") {

@@ -57,7 +57,7 @@ struct EditorArea: View {
                     VStack(spacing: 0) {
                         terminalResizeHandle
                         TerminalCard(session: terminal, workspace: workspace)
-                            .frame(height: clampedTerminalHeight)
+                            .frame(height: shownTerminalHeight)
                     }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
@@ -82,7 +82,11 @@ struct EditorArea: View {
 
     /// The stored height, kept within what the window has room for: the editor
     /// keeps a few lines however small the window gets.
-    private var clampedTerminalHeight: CGFloat {
+    private var shownTerminalHeight: Double {
+        clampedTerminalHeight(terminalHeight)
+    }
+
+    private func clampedTerminalHeight(_ height: Double) -> Double {
         let range = WorkspaceLayout.terminalHeightRange
         let most = max(
             cardsHeight - WorkspaceLayout.cardInset
@@ -90,7 +94,7 @@ struct EditorArea: View {
             range.lowerBound
         )
         return min(
-            max(terminalHeight, range.lowerBound),
+            max(height, range.lowerBound),
             min(most, range.upperBound)
         )
     }
@@ -106,20 +110,10 @@ struct EditorArea: View {
                     .onChanged { value in
                         // From the height on screen, which the window may have limited.
                         let start =
-                            dragStartTerminalHeight ?? clampedTerminalHeight
+                            dragStartTerminalHeight ?? shownTerminalHeight
                         dragStartTerminalHeight = start
-                        let range = WorkspaceLayout.terminalHeightRange
-                        let most = max(
-                            cardsHeight - WorkspaceLayout.cardInset
-                                - WorkspaceLayout.minimumEditorHeight,
-                            range.lowerBound
-                        )
-                        terminalHeight = min(
-                            max(
-                                start - value.translation.height,
-                                range.lowerBound
-                            ),
-                            min(most, range.upperBound)
+                        terminalHeight = clampedTerminalHeight(
+                            start - value.translation.height
                         )
                     }
                     .onEnded { _ in dragStartTerminalHeight = nil }
@@ -306,7 +300,7 @@ private struct EditorTabBar: View {
                 barWidth = $0
             }
             // A tab scrolled part of the way out fades away rather than ending in a cut.
-            .mask { fadeMask }
+            .mask { EdgeFadeMask(fades: edgeFades, width: Self.fadeWidth) }
             .background(WheelScrollsSideways())
             .coordinateSpace(Self.space)
             .onChange(of: workspace.activeTab) { _, active in
@@ -352,25 +346,6 @@ private struct EditorTabBar: View {
                     last = now
                 }
             }
-        }
-    }
-
-    /// Opaque across the bar, clearing towards an end that has tabs scrolled out past it.
-    private var fadeMask: some View {
-        HStack(spacing: 0) {
-            LinearGradient(
-                colors: [.black.opacity(1 - edgeFades.leading), .black],
-                startPoint: .leading,
-                endPoint: .trailing
-            )
-            .frame(width: Self.fadeWidth)
-            Color.black
-            LinearGradient(
-                colors: [.black, .black.opacity(1 - edgeFades.trailing)],
-                startPoint: .leading,
-                endPoint: .trailing
-            )
-            .frame(width: Self.fadeWidth)
         }
     }
 
@@ -592,6 +567,31 @@ struct EdgeFades: Equatable {
     init(leading: CGFloat, trailing: CGFloat, over distance: CGFloat) {
         self.leading = min(max(leading / distance, 0), 1)
         self.trailing = min(max(trailing / distance, 0), 1)
+    }
+}
+
+/// The mask of a tab bar: opaque across it, clearing towards an end that has tabs
+/// scrolled out past it.
+struct EdgeFadeMask: View {
+    let fades: EdgeFades
+    let width: CGFloat
+
+    var body: some View {
+        HStack(spacing: 0) {
+            LinearGradient(
+                colors: [.black.opacity(1 - fades.leading), .black],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+            .frame(width: width)
+            Color.black
+            LinearGradient(
+                colors: [.black, .black.opacity(1 - fades.trailing)],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+            .frame(width: width)
+        }
     }
 }
 
@@ -1036,10 +1036,7 @@ private struct SideBySideLayout<Editor: View, Preview: View>: View {
                 (isStacked ? size.height : size.width) - Self.dividerWidth,
                 0
             )
-            let share = min(
-                max(fraction, Self.fractionRange.lowerBound),
-                Self.fractionRange.upperBound
-            )
+            let share = Self.clamped(fraction)
             let length = (span * share).rounded()
             ZStack(alignment: .topLeading) {
                 editor
@@ -1069,6 +1066,10 @@ private struct SideBySideLayout<Editor: View, Preview: View>: View {
         }
     }
 
+    private static func clamped(_ fraction: Double) -> Double {
+        min(max(fraction, fractionRange.lowerBound), fractionRange.upperBound)
+    }
+
     /// A double click evens the two out, as between panes.
     private func divider(isStacked: Bool, span: CGFloat, share: Double)
         -> some View
@@ -1096,13 +1097,7 @@ private struct SideBySideLayout<Editor: View, Preview: View>: View {
                         let travel =
                             isStacked
                             ? value.translation.height : value.translation.width
-                        fraction = min(
-                            max(
-                                start + Double(travel / span),
-                                Self.fractionRange.lowerBound
-                            ),
-                            Self.fractionRange.upperBound
-                        )
+                        fraction = Self.clamped(start + Double(travel / span))
                     }
                     .onEnded { _ in dragStartFraction = nil }
             )

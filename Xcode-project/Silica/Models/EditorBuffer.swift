@@ -24,6 +24,8 @@ final class EditorBuffer: Identifiable {
     /// A new file (⌘N) that hasn't been saved anywhere yet; `url` is a placeholder.
     let isUntitled: Bool
     private(set) var encoding: String.Encoding
+    /// The file begins with UTF-8's byte order mark, which the text is saved with again.
+    @ObservationIgnored private var hasByteOrderMark = false
 
     var isDirty = false {
         didSet { if isDirty, !oldValue { onEdit?() } }
@@ -149,7 +151,7 @@ final class EditorBuffer: Identifiable {
     /// any text (an empty untitled tab just closes).
     var needsSaving: Bool {
         if isUntitled {
-            return !(textController?.textView.string.isEmpty ?? true)
+            return textController?.textView.string.isEmpty == false
         }
         return isDirty
     }
@@ -224,6 +226,7 @@ final class EditorBuffer: Identifiable {
         }
 
         self.encoding = encoding
+        hasByteOrderMark = TextFile.hasByteOrderMark(data)
         let controller = TextController(
             text: text,
             language: SyntaxLanguage(url: url)
@@ -248,9 +251,6 @@ final class EditorBuffer: Identifiable {
             range: middle.upperBound..<text.endIndex
         ) != nil
     }
-
-    /// The preview has the editor's place in the card.
-    var viewShowsPreviewOnly: Bool { viewMode == .preview }
 
     // MARK: Status
 
@@ -309,16 +309,31 @@ final class EditorBuffer: Identifiable {
     /// Writes the text to another file (Save As), leaving this buffer as it is.
     func write(to destination: URL) throws {
         guard let controller = textController else { return }
-        guard let data = controller.textView.string.data(using: encoding) else {
+        let data = try encodedText(of: controller, for: destination)
+        try data.write(
+            to: destination.resolvingSymlinksInPath(),
+            options: .atomic
+        )
+    }
+
+    /// The text as the bytes to write to `destination`, which an error names.
+    private func encodedText(
+        of controller: TextController,
+        for destination: URL
+    ) throws -> Data {
+        guard
+            let data = TextFile.encode(
+                controller.textView.string,
+                as: encoding,
+                withByteOrderMark: hasByteOrderMark
+            )
+        else {
             throw CocoaError(
                 .fileWriteInapplicableStringEncoding,
                 userInfo: [NSURLErrorKey: destination]
             )
         }
-        try data.write(
-            to: destination.resolvingSymlinksInPath(),
-            options: .atomic
-        )
+        return data
     }
 
     // MARK: Preview
@@ -453,20 +468,11 @@ final class EditorBuffer: Identifiable {
 
     func save() throws {
         guard !isUntitled, let controller = textController else { return }
-        guard let data = controller.textView.string.data(using: encoding) else {
-            throw CocoaError(
-                .fileWriteInapplicableStringEncoding,
-                userInfo: [NSURLErrorKey: url]
-            )
-        }
+        let data = try encodedText(of: controller, for: url)
         // Through a symlink to its target: an atomic write to the link itself would
         // swap it for a regular file and leave the real file unchanged.
         try data.write(to: url.resolvingSymlinksInPath(), options: .atomic)
-        diskSnapshot = Self.attributes(of: url).map {
-            DiskSnapshot(attributes: $0, digest: Self.digest(of: data))
-        }
-        isDirty = false
-        isMissingOnDisk = false
+        noteInStepWithDisk(data)
     }
 
     // MARK: Changes on disk
@@ -530,12 +536,9 @@ final class EditorBuffer: Identifiable {
             let (text, newEncoding) = TextFile.decode(data)
         else { return }
         encoding = newEncoding
+        hasByteOrderMark = TextFile.hasByteOrderMark(data)
         controller.replaceText(with: text)
-        diskSnapshot = Self.attributes(of: url).map {
-            DiskSnapshot(attributes: $0, digest: Self.digest(of: data))
-        }
-        isDirty = false
-        isMissingOnDisk = false
+        noteInStepWithDisk(data)
         if isShowingPreview, let preview {
             if viewMode == .sideBySide {
                 preview.update(controller.textView.string)
@@ -550,6 +553,15 @@ final class EditorBuffer: Identifiable {
                 }
             }
         }
+    }
+
+    /// The text and the file on disk, which holds `data`, are the same now.
+    private func noteInStepWithDisk(_ data: Data) {
+        diskSnapshot = Self.attributes(of: url).map {
+            DiskSnapshot(attributes: $0, digest: Self.digest(of: data))
+        }
+        isDirty = false
+        isMissingOnDisk = false
     }
 
     struct DiskSnapshot {
@@ -608,10 +620,7 @@ final class EditorBuffer: Identifiable {
         guard let image = NSImage(contentsOf: url), image.isValid else {
             return nil
         }
-        var pixelSize = CGSize(
-            width: image.size.width,
-            height: image.size.height
-        )
+        var pixelSize = image.size
         var format = url.pathExtension.uppercased()
         if let source = CGImageSourceCreateWithURL(url as CFURL, nil) {
             if let properties = CGImageSourceCopyPropertiesAtIndex(
@@ -627,9 +636,7 @@ final class EditorBuffer: Identifiable {
             if let typeID = CGImageSourceGetType(source) as String?,
                 let name = UTType(typeID)?.preferredFilenameExtension
             {
-                format =
-                    name == "jpeg"
-                    ? "JPEG" : name == "webp" ? "WebP" : name.uppercased()
+                format = name == "webp" ? "WebP" : name.uppercased()
             }
         }
         return ImageFile(

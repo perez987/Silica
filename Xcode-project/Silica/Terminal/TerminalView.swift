@@ -169,9 +169,8 @@ final class TerminalView: NSView {
     /// Frees everything that refers to the session's terminal, which is about to
     /// go. The view draws nothing and takes no input afterwards.
     func releaseTerminal() {
-        hoveredLink = nil
+        clearHoveredLink()
         pressedLink = nil
-        probedLinkCell = nil
         blinkTimer?.invalidate()
         blinkTimer = nil
         autoscrollTimer?.invalidate()
@@ -316,9 +315,11 @@ final class TerminalView: NSView {
         applyAppearance()
     }
 
+    private var isDark: Bool {
+        effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+    }
+
     private func applyAppearance() {
-        let isDark =
-            effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         session?.setAppearance(isDark: isDark)
         refresh()
         needsDisplay = true
@@ -592,8 +593,6 @@ final class TerminalView: NSView {
     }
 
     private func resolvedColors() -> Colors {
-        let isDark =
-            effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         let scheme = isDark ? TerminalColors.dark : TerminalColors.light
         let selection =
             isFocused
@@ -787,24 +786,18 @@ final class TerminalView: NSView {
             }
             if cell.isUnderlined {
                 cell.foreground.set(in: context)
-                context.fill(
-                    CGRect(
-                        x: rect.minX,
-                        y: rowTop + baseline + underlineOffset,
-                        width: rect.width,
-                        height: lineThickness
-                    )
+                fillLine(
+                    across: rect,
+                    y: rowTop + baseline + underlineOffset,
+                    in: context
                 )
             }
             if cell.isStruckThrough {
                 cell.foreground.set(in: context)
-                context.fill(
-                    CGRect(
-                        x: rect.minX,
-                        y: rowTop + baseline - strikethroughOffset,
-                        width: rect.width,
-                        height: lineThickness
-                    )
+                fillLine(
+                    across: rect,
+                    y: rowTop + baseline - strikethroughOffset,
+                    in: context
                 )
             }
         }
@@ -819,13 +812,10 @@ final class TerminalView: NSView {
                 span: columns.count
             )
             first.foreground.set(in: context)
-            context.fill(
-                CGRect(
-                    x: rect.minX,
-                    y: rowTop + baseline + underlineOffset,
-                    width: rect.width,
-                    height: lineThickness
-                )
+            fillLine(
+                across: rect,
+                y: rowTop + baseline + underlineOffset,
+                in: context
             )
         }
 
@@ -897,6 +887,22 @@ final class TerminalView: NSView {
         }
         flushRun()
         context.restoreGState()
+    }
+
+    /// A line under or through text, as wide as `rect`, with its top at `y`.
+    private func fillLine(
+        across rect: CGRect,
+        y: CGFloat,
+        in context: CGContext
+    ) {
+        context.fill(
+            CGRect(
+                x: rect.minX,
+                y: y,
+                width: rect.width,
+                height: lineThickness
+            )
+        )
     }
 
     private func glyph(for codepoint: UInt32, variant: Int) -> CGGlyph {
@@ -983,13 +989,10 @@ final class TerminalView: NSView {
         colors.background.set(in: context)
         context.fill(rect)
         colors.cursor.set(in: context)
-        context.fill(
-            CGRect(
-                x: rect.minX,
-                y: rect.minY + baseline + underlineOffset,
-                width: rect.width,
-                height: lineThickness
-            )
+        fillLine(
+            across: rect,
+            y: rect.minY + baseline + underlineOffset,
+            in: context
         )
         context.saveGState()
         context.translateBy(x: 0, y: rect.minY + baseline)

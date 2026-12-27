@@ -58,7 +58,7 @@ struct WelcomeView: View {
                 .font(.system(size: 30, weight: .bold))
                 .padding(.top, 10)
 
-            Text("Version \(Bundle.main.shortVersion)")
+            Text("Version \(AppInfo.version)")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .padding(.top, 4)
@@ -231,12 +231,5 @@ private struct RecentProjectRow: View {
             Divider()
             Button("Remove from Recents", role: .destructive, action: remove)
         }
-    }
-}
-
-extension Bundle {
-    var shortVersion: String {
-        object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-            ?? "1.0"
     }
 }

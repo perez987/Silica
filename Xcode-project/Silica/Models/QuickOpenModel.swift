@@ -59,7 +59,7 @@ final class QuickOpenModel {
             self.query = query
         }
         presentationCount += 1
-        if indexProject { reindex(activeFile: activeFile) }
+        if indexProject { reindex() }
     }
 
     /// Follows renamed files in the recent list.
@@ -89,8 +89,7 @@ final class QuickOpenModel {
 
     @ObservationIgnored private var activeFile: URL?
 
-    private func updateResults(activeFile: URL? = nil) {
-        if let activeFile { self.activeFile = activeFile }
+    private func updateResults() {
         var text = self.query
         if let suffix = text.range(of: #":\d*$"#, options: .regularExpression) {
             lineTarget = Int(text[suffix].dropFirst())
@@ -179,7 +178,7 @@ final class QuickOpenModel {
 
     // MARK: Index
 
-    private func reindex(activeFile: URL?) {
+    private func reindex() {
         indexTask?.cancel()
         isIndexing = true
         let root = rootURL

@@ -430,11 +430,11 @@ nonisolated struct OutlineSource {
 nonisolated struct OutlinePattern: @unchecked Sendable {
     let kind: OutlineItem.Kind
     let regex: NSRegularExpression
-    var separator = ""
+    let separator: String
     /// Only counts directly inside a type: elsewhere the same text is a call.
-    var isMember = false
-    var isOutsideFunctions = false
-    var excluded: Set<String> = []
+    let isMember: Bool
+    let isOutsideFunctions: Bool
+    let excluded: Set<String>
 
     init(
         _ kind: OutlineItem.Kind,

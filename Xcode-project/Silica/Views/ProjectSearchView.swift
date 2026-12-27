@@ -74,13 +74,7 @@ struct ProjectSearchView: View {
                 }
                 .frame(minHeight: 18)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous).fill(
-                .primary.opacity(0.07)
-            )
-        )
+        .searchFieldStyle()
     }
 
     private var field: some View {
@@ -124,13 +118,7 @@ struct ProjectSearchView: View {
                     : String(localized: "Match Case: Off")
             )
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous).fill(
-                .primary.opacity(0.07)
-            )
-        )
+        .searchFieldStyle()
     }
 
     /// What was found, and the button that replaces all of it.
@@ -248,6 +236,19 @@ struct ProjectSearchView: View {
                 }
             }
         }
+    }
+}
+
+extension View {
+    /// The padding and soft rounded fill of the Search and Replace fields.
+    fileprivate func searchFieldStyle() -> some View {
+        padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous).fill(
+                    .primary.opacity(0.07)
+                )
+            )
     }
 }
 

@@ -51,6 +51,8 @@ ASSET="$APP.$VERSION.dmg"
 DMG="$REPO_ROOT/Distribute/$ASSET"
 
 [[ -f "$DMG" ]] || { echo "No $DMG — run release.sh first."; exit 1; }
+[[ ! -e "$WORK/built-with-uncommitted-changes" ]] \
+  || { echo "The DMG is a test one, built with ALLOW_DIRTY=1. Commit and run release.sh again."; exit 1; }
 if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
   echo "Release $TAG already exists. Raise the version (and build number) first."
   exit 1

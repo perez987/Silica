@@ -56,7 +56,7 @@ nonisolated enum FuzzyMatcher {
                         score: score(positions, query: query, in: item),
                         positions: positions
                     )
-                    if best == nil || candidate.score > best!.score {
+                    if candidate.score > best?.score ?? .min {
                         best = candidate
                     }
                 }
@@ -71,7 +71,7 @@ nonisolated enum FuzzyMatcher {
                 score: score(positions, query: query, in: item),
                 positions: positions
             )
-            if best == nil || candidate.score > best!.score { best = candidate }
+            if candidate.score > best?.score ?? .min { best = candidate }
         }
         return best
     }

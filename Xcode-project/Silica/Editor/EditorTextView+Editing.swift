@@ -103,7 +103,7 @@ extension EditorTextView {
 
     @objc func indentLines(_ sender: Any?) {
         let unit = indentation.unitString
-        editSelectedLines(actionName: "Indent") { lines in
+        editSelectedLines(actionName: String(localized: "Indent")) { lines in
             lines.map {
                 $0.isEmpty ? nil : LineEdit(column: 0, remove: 0, insert: unit)
             }
@@ -112,7 +112,7 @@ extension EditorTextView {
 
     @objc func outdentLines(_ sender: Any?) {
         let width = indentation.width
-        editSelectedLines(actionName: "Outdent") { lines in
+        editSelectedLines(actionName: String(localized: "Outdent")) { lines in
             lines.map { line in
                 let characters = Array(line.utf16.prefix(width))
                 let remove =
@@ -137,7 +137,7 @@ extension EditorTextView {
 
     private func toggleLineComment(_ token: String) {
         let tokenLength = (token as NSString).length
-        editSelectedLines(actionName: "Toggle Comment") { lines in
+        editSelectedLines(actionName: String(localized: "Toggle Comment")) { lines in
             let nonBlank = lines.filter { !$0.allSatisfy(\.isWhitespace) }
             guard !nonBlank.isEmpty else { return lines.map { _ in nil } }
             let isCommented = nonBlank.allSatisfy {
@@ -163,7 +163,7 @@ extension EditorTextView {
     }
 
     private func toggleBlockComment(open: String, close: String) {
-        editSelectedLines(actionName: "Toggle Comment") { lines in
+        editSelectedLines(actionName: String(localized: "Toggle Comment")) { lines in
             let nonBlank = lines.filter { !$0.allSatisfy(\.isWhitespace) }
             guard !nonBlank.isEmpty else { return lines.map { _ in nil } }
             let isCommented = nonBlank.allSatisfy {
@@ -219,7 +219,7 @@ extension EditorTextView {
                 length: previous.length + block.length
             ),
             with: replacement,
-            actionName: "Move Line Up"
+            actionName: String(localized: "Move Line Up")
         )
         setSelectedRange(
             NSRange(
@@ -254,7 +254,7 @@ extension EditorTextView {
                 length: block.length + next.length
             ),
             with: replacement,
-            actionName: "Move Line Down"
+            actionName: String(localized: "Move Line Down")
         )
         setSelectedRange(
             NSRange(
@@ -275,15 +275,11 @@ extension EditorTextView {
         applyEdit(
             in: NSRange(location: NSMaxRange(block), length: 0),
             with: insertion,
-            actionName: "Duplicate Line"
+            actionName: String(localized: "Duplicate Line")
         )
-        let shift =
-            lineBreak.isEmpty
-            ? (lineEnding as NSString).length + (body as NSString).length
-            : block.length
         setSelectedRange(
             NSRange(
-                location: selection.location + shift,
+                location: selection.location + (insertion as NSString).length,
                 length: selection.length
             )
         )
@@ -298,7 +294,7 @@ extension EditorTextView {
         applyEdit(
             in: NSRange(location: block.location, length: 0),
             with: body + (lineBreak.isEmpty ? lineEnding : lineBreak),
-            actionName: "Duplicate Line"
+            actionName: String(localized: "Duplicate Line")
         )
         // The selection stays on the upper copy.
         setSelectedRange(selection)
@@ -547,7 +543,7 @@ extension EditorTextView {
 
     /// UTF-16 length of the line's leading spaces and tabs.
     private static func indentLength(_ line: String) -> Int {
-        line.utf16.prefix { $0 == 0x20 || $0 == 0x09 }.count
+        line.utf16.prefix { isIndentCharacter($0) }.count
     }
 
     private static func trimmingIndent(_ line: String) -> String {

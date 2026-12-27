@@ -178,7 +178,7 @@ private struct TerminalTabBar: View {
             } action: {
                 barWidth = $0
             }
-            .mask { fadeMask }
+            .mask { EdgeFadeMask(fades: edgeFades, width: Self.fadeWidth) }
             .background(WheelScrollsSideways())
             .background(
                 MiddleClickClosesTab(tab: tab(at:)) { id in
@@ -291,25 +291,6 @@ private struct TerminalTabBar: View {
         scrollPosition.scrollTo(x: target)
         // Ahead of the scroll view reporting it, so the tab doesn't trail the row by a frame.
         scrollOffset = target
-    }
-
-    /// Opaque across the bar, clearing towards an end that has tabs scrolled out past it.
-    private var fadeMask: some View {
-        HStack(spacing: 0) {
-            LinearGradient(
-                colors: [.black.opacity(1 - edgeFades.leading), .black],
-                startPoint: .leading,
-                endPoint: .trailing
-            )
-            .frame(width: Self.fadeWidth)
-            Color.black
-            LinearGradient(
-                colors: [.black, .black.opacity(1 - edgeFades.trailing)],
-                startPoint: .leading,
-                endPoint: .trailing
-            )
-            .frame(width: Self.fadeWidth)
-        }
     }
 
     /// The tab at a horizontal position in the bar, if there's one.

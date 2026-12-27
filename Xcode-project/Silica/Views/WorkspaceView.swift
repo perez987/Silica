@@ -52,11 +52,9 @@ struct WorkspaceWindow: View {
             if let workspace {
                 workspace.window = nil
                 KeyWorkspace.shared.scheduleUpdate(for: workspace)
-            }
-            if let workspace {
                 ExternalOpener.shared.workspaceDidClose(workspace)
+                workspace.close()
             }
-            workspace?.close()
             Self.openCount -= 1
             if Self.openCount == 0 {
                 openWindow(id: WindowID.welcome)
@@ -229,18 +227,23 @@ struct WorkspaceView: View {
     /// The stored width, narrowed while the window is too small for it. The stored
     /// width is kept, so the sidebar grows back when the window does.
     private var shownSidebarWidth: Double {
+        clampedSidebarWidth(sidebarWidth)
+    }
+
+    private func clampedSidebarWidth(_ width: Double) -> Double {
         min(
-            max(sidebarWidth, WorkspaceLayout.sidebarWidthRange.lowerBound),
+            max(width, WorkspaceLayout.sidebarWidthRange.lowerBound),
             widestSidebar
         )
     }
 
     private var shownRightSidebarWidth: Double {
+        clampedRightSidebarWidth(rightSidebarWidth)
+    }
+
+    private func clampedRightSidebarWidth(_ width: Double) -> Double {
         min(
-            max(
-                rightSidebarWidth,
-                WorkspaceLayout.rightSidebarWidthRange.lowerBound
-            ),
+            max(width, WorkspaceLayout.rightSidebarWidthRange.lowerBound),
             widestRightSidebar
         )
     }
@@ -258,14 +261,8 @@ struct WorkspaceView: View {
                         let start =
                             dragStartRightWidth ?? shownRightSidebarWidth
                         dragStartRightWidth = start
-                        let proposed = start - value.translation.width
-                        rightSidebarWidth = min(
-                            max(
-                                proposed,
-                                WorkspaceLayout.rightSidebarWidthRange
-                                    .lowerBound
-                            ),
-                            widestRightSidebar
+                        rightSidebarWidth = clampedRightSidebarWidth(
+                            start - value.translation.width
                         )
                     }
                     .onEnded { _ in dragStartRightWidth = nil }
@@ -284,13 +281,8 @@ struct WorkspaceView: View {
                     .onChanged { value in
                         let start = dragStartWidth ?? shownSidebarWidth
                         dragStartWidth = start
-                        let proposed = start + value.translation.width
-                        sidebarWidth = min(
-                            max(
-                                proposed,
-                                WorkspaceLayout.sidebarWidthRange.lowerBound
-                            ),
-                            widestSidebar
+                        sidebarWidth = clampedSidebarWidth(
+                            start + value.translation.width
                         )
                     }
                     .onEnded { _ in dragStartWidth = nil }

@@ -13,6 +13,16 @@ nonisolated final class TerminalProcess: @unchecked Sendable {
         var rows: UInt16
         var pixelWidth: UInt16
         var pixelHeight: UInt16
+
+        /// The same size as the system calls take it.
+        var windowSize: winsize {
+            winsize(
+                ws_row: rows,
+                ws_col: columns,
+                ws_xpixel: pixelWidth,
+                ws_ypixel: pixelHeight
+            )
+        }
     }
 
     /// `ioctl` request that sets a terminal's size. The C macro isn't imported.
@@ -98,12 +108,7 @@ nonisolated final class TerminalProcess: @unchecked Sendable {
         let descriptorLimit = getdtablesize()
         var noSignals = sigset_t()
         sigemptyset(&noSignals)
-        var windowSize = winsize(
-            ws_row: size.rows,
-            ws_col: size.columns,
-            ws_xpixel: size.pixelWidth,
-            ws_ypixel: size.pixelHeight
-        )
+        var windowSize = size.windowSize
         var master: Int32 = -1
 
         let pid = argv.withUnsafeBufferPointer { argv in
@@ -215,12 +220,7 @@ nonisolated final class TerminalProcess: @unchecked Sendable {
     func resize(to size: Size) {
         writeQueue.async { [self] in
             guard !closed else { return }
-            var windowSize = winsize(
-                ws_row: size.rows,
-                ws_col: size.columns,
-                ws_xpixel: size.pixelWidth,
-                ws_ypixel: size.pixelHeight
-            )
+            var windowSize = size.windowSize
             _ = ioctl(master, Self.setWindowSize, &windowSize)
         }
     }

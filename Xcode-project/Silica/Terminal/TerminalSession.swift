@@ -417,26 +417,22 @@ final class TerminalSession {
 
     // MARK: Selection
 
-    var hasSelection: Bool {
+    var hasSelection: Bool { currentSelection != nil }
+
+    /// The cells it refers to are only good until the terminal's next change.
+    private var currentSelection: GhosttySelection? {
         var selection = GhosttySelection()
-        return ghostty_terminal_get(
+        let result = ghostty_terminal_get(
             terminal,
             GHOSTTY_TERMINAL_DATA_SELECTION,
             &selection
-        ) == GHOSTTY_SUCCESS
+        )
+        return result == GHOSTTY_SUCCESS ? selection : nil
     }
 
     /// The selected text, with wrapped lines joined back together.
     var selectedText: String? {
-        guard let terminal else { return nil }
-        var selection = GhosttySelection()
-        guard
-            ghostty_terminal_get(
-                terminal,
-                GHOSTTY_TERMINAL_DATA_SELECTION,
-                &selection
-            ) == GHOSTTY_SUCCESS
-        else { return nil }
+        guard let terminal, var selection = currentSelection else { return nil }
         var formatter: GhosttyFormatter?
         guard
             ghostty_formatter_terminal_new(nil, &formatter, terminal)

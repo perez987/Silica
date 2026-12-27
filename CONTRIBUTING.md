@@ -21,21 +21,25 @@ For anything bigger than a small fix, open an issue (or comment on an existing o
 You need Xcode 26 or later. Silica runs on macOS 15 and later; Liquid Glass needs macOS 26, so wrap glass APIs in `#available(macOS 26.0, *)` with an opaque fallback.
 
 1. Fork the repository and clone your fork.
-2. Open `Silica.xcodeproj`.
+2. Open `Xcode-project/Silica.xcodeproj`.
 3. In the Silica target's Signing & Capabilities, choose your own team (or "Sign to Run Locally"). Keep this change out of your commits.
 4. Press ⌘R to build and run.
 
 ## How the code is organized
 
+Everything is inside `Xcode-project`:
+
 | Folder | What's in it |
 | --- | --- |
 | `Silica/App` | The app entry point, the app delegate and the menu commands |
 | `Silica/Views` | SwiftUI views: the welcome window, the workspace, the file tree, Settings |
-| `Silica/Editor` | The AppKit text view, line numbers, minimap, syntax highlighting and the Markdown and CSV previews |
+| `Silica/Editor` | The AppKit text view, line numbers, code folding, minimap, syntax highlighting, the outline and the Markdown, CSV and HTML previews |
 | `Silica/Terminal` | The integrated terminal, shell process and emulator view |
 | `Silica/Models` | Workspace state, open buffers, settings, recent projects, search |
 | `Silica/Support` | Glue for AppKit, Finder, file watching and updates |
-| `Config/Info.plist` | Keys merged into the generated Info.plist |
+| `Silica/Resources` | The `silica` command-line tool and the licenses of the packages used |
+| `Silica/en.lproj`, `Silica/es.lproj` | English and Spanish texts: a new one goes in both |
+| `Silica/Info.plist` | Keys merged into the generated Info.plist |
 | `Vendor/GhosttyVt` | Swift package for the prebuilt libghostty-vt library |
 
 The app uses SwiftUI for windows and layout and AppKit (`NSTextView`) for the editor itself. Code is main-actor isolated by default.

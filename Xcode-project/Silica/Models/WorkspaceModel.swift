@@ -339,7 +339,7 @@ final class WorkspaceModel {
     /// Select Next Tab / Select Previous Tab: through the terminal's tabs when the
     /// terminal has the keyboard and others beside it, and the editor's otherwise.
     func selectTab(offsetBy offset: Int) {
-        if terminals.count > 1, isTerminalVisible, terminal?.isFocused == true {
+        if stepsThroughTerminals {
             selectTerminal(offsetBy: offset)
         } else {
             activateTab(offsetBy: offset)
@@ -348,9 +348,11 @@ final class WorkspaceModel {
 
     /// Whether Select Next Tab and Select Previous Tab have another tab to go to.
     var canSelectOtherTab: Bool {
-        openTabs.count > 1
-            || (terminals.count > 1 && isTerminalVisible
-                && terminal?.isFocused == true)
+        openTabs.count > 1 || stepsThroughTerminals
+    }
+
+    private var stepsThroughTerminals: Bool {
+        terminals.count > 1 && isTerminalVisible && terminal?.isFocused == true
     }
 
     /// Ends a terminal's shell and closes its tab: the one that's showing, unless
@@ -379,7 +381,6 @@ final class WorkspaceModel {
     }
 
     /// Starts a terminal in a new last tab, and makes it the one the card shows.
-    @discardableResult
     private func makeTerminal() -> TerminalSession? {
         guard let terminal = TerminalSession(directory: rootURL) else {
             let alert = NSAlert()
@@ -416,7 +417,7 @@ final class WorkspaceModel {
     private func focusContent() {
         guard let window, let buffer = activeBuffer else { return }
         let view: NSView? =
-            if buffer.viewShowsPreviewOnly {
+            if buffer.viewMode == .preview {
                 buffer.preview?.webView
             } else if case .pdf(let file) = buffer.content, !file.isLocked {
                 file.view
@@ -662,10 +663,7 @@ final class WorkspaceModel {
     func hideQuickOpen() {
         guard isQuickOpenVisible else { return }
         withAnimation(.snappy(duration: 0.18)) { isQuickOpenVisible = false }
-        // Give typing focus back to the editor.
-        if let textView = activeBuffer?.textController?.textView {
-            textView.window?.makeFirstResponder(textView)
-        }
+        focusEditor()
     }
 
     /// Opens a Quick Open result; "name:42" also jumps to line 42.
@@ -719,8 +717,7 @@ final class WorkspaceModel {
         showExplorer()
         if isFilteringTree {
             let path = relativePath(of: url)
-            let query = treeFilter.trimmingCharacters(in: .whitespaces)
-                .lowercased()
+            let query = trimmedTreeFilter.lowercased()
             let matchesQuery = path.split(separator: "/").contains {
                 $0.lowercased().contains(query)
             }
@@ -753,8 +750,10 @@ final class WorkspaceModel {
 
     // MARK: Tree filter
 
-    var isFilteringTree: Bool {
-        !treeFilter.trimmingCharacters(in: .whitespaces).isEmpty
+    var isFilteringTree: Bool { !trimmedTreeFilter.isEmpty }
+
+    private var trimmedTreeFilter: String {
+        treeFilter.trimmingCharacters(in: .whitespaces)
     }
 
     /// Filter Files (⌥⌘J): shows the explorer and focuses its filter field.
@@ -766,7 +765,7 @@ final class WorkspaceModel {
     private func scheduleTreeFilter(after delay: Duration = .milliseconds(120))
     {
         treeFilterTask?.cancel()
-        let query = treeFilter.trimmingCharacters(in: .whitespaces)
+        let query = trimmedTreeFilter
         guard !query.isEmpty else {
             treeFilterResult = nil
             return
@@ -1230,7 +1229,6 @@ final class WorkspaceModel {
             let window = NSApp.keyWindow ?? NSApp.mainWindow
         else { return }
         let panel = savePanel(for: buffer)
-        panel.canCreateDirectories = true
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
             self?.save(buffer, as: url)
@@ -1254,10 +1252,17 @@ final class WorkspaceModel {
     /// the file was written.
     @discardableResult
     func save(_ buffer: EditorBuffer, as url: URL) -> Bool {
-        let destination = Self.normalized(url, isDirectory: false)
+        let destination =
+            openTab(sameFileAs: url) ?? Self.normalized(url, isDirectory: false)
         let source = buffer.url
         guard destination != source else {
             return save(buffer)
+        }
+        // The save panel only asks about the file on disk, not what's typed in its tab.
+        if let open = buffers[destination], open.isDirty,
+            !confirmDiscardingEdits(in: open)
+        {
+            return false
         }
         do {
             try buffer.write(to: destination)
@@ -1281,6 +1286,35 @@ final class WorkspaceModel {
         refresh()
         reveal(destination)
         return true
+    }
+
+    /// The tab open on the file at `url`, however its path is written: the save panel
+    /// gives /tmp for the tree's /private/tmp, or goes through a link.
+    private func openTab(sameFileAs url: URL) -> URL? {
+        let path = url.resolvingSymlinksInPath().path(percentEncoded: false)
+        return buffers.first { tab, buffer in
+            !buffer.isUntitled
+                && tab.resolvingSymlinksInPath().path(percentEncoded: false)
+                    == path
+        }?.key
+    }
+
+    /// Asks before Save As takes the place of a file that's edited in another tab.
+    private func confirmDiscardingEdits(in buffer: EditorBuffer) -> Bool {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = String(
+            localized: "“\(buffer.name)” has unsaved changes in another tab."
+        )
+        alert.informativeText = String(
+            localized:
+                "If you replace the file, that tab closes and its changes are lost."
+        )
+        let replace = alert.addButton(withTitle: String(localized: "Replace"))
+        replace.hasDestructiveAction = true
+        replace.keyEquivalent = ""
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     /// Points tabs at their new location after a rename.

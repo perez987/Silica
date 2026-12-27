@@ -15,24 +15,15 @@ struct FileIcon: View {
                 .interpolation(.high)
                 .frame(width: width, height: width)
         } else {
-            let (symbol, color) = Self.style(
-                for: url,
-                isDirectory: false,
-                isExpanded: isExpanded
-            )
+            let (symbol, color) = Self.style(for: url)
             Image(systemName: symbol)
                 .foregroundStyle(color)
                 .frame(width: width)
         }
     }
 
-    static func style(for url: URL, isDirectory: Bool, isExpanded: Bool) -> (
-        String, Color
-    ) {
+    private static func style(for url: URL) -> (String, Color) {
         typealias C = FileIconPalette
-        if isDirectory {
-            return ("folder", C.folder)
-        }
         let code = "chevron.left.forwardslash.chevron.right"
         let name = url.lastPathComponent.lowercased()
         switch name {
@@ -100,10 +91,9 @@ final class FolderIcons {
     }
 }
 
-/// Xcode-style icon colors: blue folders and orange Swift files, plus a hue per
-/// file family, each with a deeper light-mode and a brighter dark-mode shade.
+/// Xcode-style icon colors: orange Swift files, plus a hue per file family, each with
+/// a deeper light-mode and a brighter dark-mode shade.
 enum FileIconPalette {
-    static let folder = dynamic(light: 0x3B8EEA, dark: 0x5AA5F5)
     static let swift = dynamic(light: 0xF05138, dark: 0xF4693F)
 
     static let blue = dynamic(light: 0x2F74C0, dark: 0x5E9BEA)
