@@ -20,6 +20,7 @@ I really like the original project and the Silica app, which works very well. It
 - Enable New File (⌘N) menu and keyboard shortcut from the app startup → open a blank text file without an associated project
 - Choose whether to start with the welcome window, an empty workspace, or a blank text file
 - Add "Open in Silica" to the Finder's Services menu for folders
+- The original project includes Git functionality, with a version control panel and a branch history. This feature is not present in my project, for the sake of simplicity
 - Add scripts that build, notarize and publish a release (see [Releasing](#releasing))
 
 ## Download
