@@ -5,8 +5,9 @@ import SwiftUI
 /// files dropped on the Dock icon or the welcome window, the Open panel, `open -a`.
 ///
 /// A folder opens as a project. A file opens as a tab in the open project that
-/// contains it; otherwise in a window for the recent project or git repository it
-/// belongs to, or else for the folder it's in.
+/// contains it; otherwise in a window for the git repository it belongs to (see
+/// `ProjectLocator`), or else in one without a project, as new files made while no
+/// project is open do.
 final class ExternalOpener {
     static let shared = ExternalOpener()
     private init() {}
@@ -29,7 +30,9 @@ final class ExternalOpener {
     /// Requests that came in before any window could open others (at launch).
     private var queued: [URL] = []
     /// Files to open once their project's window has loaded.
-    private var pendingFiles: [RecentProject.ID: [URL]] = [:]
+    private var pendingFiles: [RecentItem.ID: [URL]] = [:]
+    /// Files that windows without a project are to show once they have loaded.
+    private var pendingFileWindows: [UUID: [URL]] = [:]
     private var workspaces: [WeakWorkspace] = []
 
     private struct WeakWorkspace {
@@ -41,19 +44,36 @@ final class ExternalOpener {
         flush()
     }
 
-    // MARK: Project windows
+    // MARK: Windows
 
     /// Called by a project window once its workspace has loaded; opens the files
     /// that were waiting for it.
     func workspaceDidOpen(
         _ workspace: WorkspaceModel,
-        projectID: RecentProject.ID
+        projectID: RecentItem.ID
     ) {
-        workspaces.removeAll { $0.workspace == nil }
-        workspaces.append(WeakWorkspace(workspace: workspace))
+        note(workspace)
         for url in pendingFiles.removeValue(forKey: projectID) ?? [] {
             open(url, in: workspace)
         }
+    }
+
+    /// The workspace for a window without a project: with the files it was opened for,
+    /// or else a new one.
+    func makeFileWorkspace(windowID: UUID?) -> WorkspaceModel {
+        let files =
+            windowID.flatMap { pendingFileWindows.removeValue(forKey: $0) }
+            ?? []
+        let workspace = WorkspaceModel()
+        note(workspace)
+        for url in files { workspace.open(url) }
+        if files.isEmpty { workspace.newUntitledFile() }
+        return workspace
+    }
+
+    private func note(_ workspace: WorkspaceModel) {
+        workspaces.removeAll { $0.workspace == nil }
+        workspaces.append(WeakWorkspace(workspace: workspace))
     }
 
     func workspaceDidClose(_ workspace: WorkspaceModel) {
@@ -68,40 +88,59 @@ final class ExternalOpener {
         guard let openWindow, !queued.isEmpty else { return }
         let urls = queued
         queued = []
-        for url in urls {
-            open(url, openWindow: openWindow)
-        }
+        // Files without a project that are opened together share a window.
+        let loose = urls.filter { !open($0, openWindow: openWindow) }
+        guard !loose.isEmpty else { return }
+        let windowID = UUID()
+        pendingFileWindows[windowID] = loose
+        openWindow(id: WindowID.untitled, value: windowID)
     }
 
-    private func open(_ url: URL, openWindow: OpenWindowAction) {
+    /// Returns `false` for a file that has no project to open in.
+    private func open(_ url: URL, openWindow: OpenWindowAction) -> Bool {
         let isDirectory =
             (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory)
             ?? false
         if isDirectory {
             ProjectOpener(openWindow: openWindow).open(url: url)
-            return
+            return true
+        }
+        // One that's open on its own is gone to there, whatever has been opened since:
+        // it may have unsaved edits.
+        if let (workspace, tab) = fileWindow(showing: url) {
+            workspace.open(tab)
+            _ = try? RecentsStore.shared.register(tab, isFile: true)
+            workspace.window?.makeKeyAndOrderFront(nil)
+            return true
         }
         if let workspace = openWorkspace(containing: url) {
             open(url, in: workspace)
             workspace.window?.makeKeyAndOrderFront(nil)
-            return
+            return true
         }
+        let folder = ProjectLocator.projectFolder(
+            for: url,
+            recents: RecentsStore.shared.projects.map {
+                URL(filePath: $0.path, directoryHint: .isDirectory)
+            },
+            home: URL(filePath: RealHome.path, directoryHint: .isDirectory)
+        )
+        guard let folder else { return false }
         do {
-            let project = try RecentProjectsStore.shared.register(
-                Self.projectFolder(for: url)
-            )
+            let project = try RecentsStore.shared.register(folder)
             pendingFiles[project.id, default: []].append(url)
             openWindow(id: WindowID.workspace, value: project.id)
         } catch {
             NSAlert(error: error).runModal()
         }
+        return true
     }
 
     /// Opens `url` as a tab, spelled the way the project spells its own files
     /// (e.g. `/tmp` vs `/private/tmp`) so it matches the tree's rows and other tabs.
     private func open(_ url: URL, in workspace: WorkspaceModel) {
         var target = url
-        if let relative = Self.relativeComponents(
+        if let relative = ProjectLocator.relativeComponents(
             of: url,
             in: workspace.rootURL
         ) {
@@ -117,54 +156,27 @@ final class ExternalOpener {
     private func openWorkspace(containing url: URL) -> WorkspaceModel? {
         workspaces
             .compactMap(\.workspace)
-            .filter { Self.relativeComponents(of: url, in: $0.rootURL) != nil }
+            .filter {
+                !$0.isStandalone
+                    && ProjectLocator.relativeComponents(of: url, in: $0.rootURL)
+                        != nil
+            }
             .max {
-                Self.components($0.rootURL).count
-                    < Self.components($1.rootURL).count
+                ProjectLocator.components($0.rootURL).count
+                    < ProjectLocator.components($1.rootURL).count
             }
     }
 
-    /// The folder to open a project window on for a file no open project contains:
-    /// the deepest recent project above it, else the nearest git repository below
-    /// the home folder, else the file's own folder.
-    private static func projectFolder(for url: URL) -> URL {
-        let recent = RecentProjectsStore.shared.projects
-            .map { URL(filePath: $0.path, directoryHint: .isDirectory) }
-            .filter { relativeComponents(of: url, in: $0) != nil }
-            .max { components($0).count < components($1).count }
-        if let recent { return recent }
-
-        let folder = url.deletingLastPathComponent()
-        let home = components(
-            URL(filePath: RealHome.path, directoryHint: .isDirectory)
-        )
-        var candidate = folder
-        while components(candidate).count > home.count
-            || !components(candidate).starts(with: home)
-        {
-            guard components(candidate).count > 1 else { break }
-            let git = candidate.appending(path: ".git").path(
-                percentEncoded: false
-            )
-            if FileManager.default.fileExists(atPath: git) { return candidate }
-            candidate = candidate.deletingLastPathComponent()
+    /// The window without a project that has `url` open, and the tab it's in.
+    private func fileWindow(showing url: URL) -> (WorkspaceModel, tab: URL)? {
+        let components = ProjectLocator.components(url)
+        for case let workspace? in workspaces.map(\.workspace)
+        where workspace.isStandalone {
+            let tab = workspace.openTabs.first {
+                !$0.isUntitled && ProjectLocator.components($0) == components
+            }
+            if let tab { return (workspace, tab) }
         }
-        return folder
-    }
-
-    private static func components(_ url: URL) -> [String] {
-        url.resolvingSymlinksInPath().standardizedFileURL.pathComponents
-    }
-
-    /// Path components of `url` below `root`, or `nil` if it isn't inside it.
-    private static func relativeComponents(of url: URL, in root: URL)
-        -> [String]?
-    {
-        let rootComponents = components(root)
-        let urlComponents = components(url)
-        guard urlComponents.count > rootComponents.count,
-            urlComponents.starts(with: rootComponents)
-        else { return nil }
-        return Array(urlComponents.dropFirst(rootComponents.count))
+        return nil
     }
 }

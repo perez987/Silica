@@ -40,9 +40,9 @@ struct SilicaApp: App {
         WindowGroup(
             "Workspace",
             id: WindowID.workspace,
-            for: RecentProject.ID.self
+            for: RecentItem.ID.self
         ) { $projectID in
-            WorkspaceWindow(projectID: projectID)
+            WorkspaceWindow(content: .project(projectID))
         }
         .defaultSize(width: 1180, height: 760)
         .windowStyle(.hiddenTitleBar)
@@ -55,10 +55,13 @@ struct SilicaApp: App {
             EditorCommands()
         }
 
-        WindowGroup("Untitled", id: WindowID.untitled, for: UUID.self) { _ in
-            WorkspaceWindow(projectID: nil, isStandalone: true)
+        // Single files and quick notes, without a project. Not brought back at the next
+        // launch: a note that was never saved has nothing to come back with.
+        WindowGroup("Untitled", id: WindowID.untitled, for: UUID.self) {
+            $windowID in
+            WorkspaceWindow(content: .files(windowID))
         }
-        .defaultSize(width: 1180, height: 760)
+        .defaultSize(width: 760, height: 620)
         .windowStyle(.hiddenTitleBar)
         .windowBackgroundDragBehavior(.enabled)
         .defaultLaunchBehavior(

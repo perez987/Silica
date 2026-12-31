@@ -124,6 +124,9 @@ struct EditorArea: View {
         Group {
             if let buffer = workspace.activeBuffer {
                 BufferView(buffer: buffer, workspace: workspace)
+            } else if workspace.isStandalone {
+                // On its way out: the window closes with its last file.
+                Color.clear
             } else {
                 EmptyEditorView(workspace: workspace)
             }
@@ -1319,23 +1322,15 @@ private struct EmptyEditorView: View {
             VStack(spacing: 6) {
                 Text(workspace.name)
                     .font(.title2.weight(.semibold))
-                if !workspace.isStandalone {
-                    Text("Select a file in the left sidebar to start editing.")
-                        .foregroundStyle(.secondary)
-                }
+                Text("Select a file in the left sidebar to start editing.")
+                    .foregroundStyle(.secondary)
             }
 
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8)
             {
-                if workspace.isStandalone {
-                    shortcut("New File", keys: "⌘N")
-                } else {
-                    shortcut("Quick Open", keys: "⌘P")
-                }
+                shortcut("Quick Open", keys: "⌘P")
                 shortcut("Open Another Project", keys: "⌘O")
-                if !workspace.isStandalone {
-                    shortcut("Toggle Left Sidebar", keys: "⌃⌘S")
-                }
+                shortcut("Toggle Left Sidebar", keys: "⌃⌘S")
             }
             .font(.callout)
         }

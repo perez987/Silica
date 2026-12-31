@@ -10,7 +10,7 @@ struct AppCommands: Commands {
     private var hasProject: Bool { workspace?.isStandalone == false }
     @ObservedObject private var updater = AppUpdater.shared
 
-    private var recents: RecentProjectsStore { .shared }
+    private var recents: RecentsStore { .shared }
     private var settings: EditorSettings { .shared }
     private var opener: ProjectOpener { ProjectOpener(openWindow: openWindow) }
 
@@ -73,12 +73,12 @@ struct AppCommands: Commands {
                 .keyboardShortcut("o")
 
             Menu("Open Recent") {
-                ForEach(recents.projects) { project in
-                    Button(project.name) { opener.open(project) }
+                ForEach(recents.items) { item in
+                    Button(item.name) { opener.open(item) }
                 }
                 Divider()
                 Button("Clear Menu") { recents.clear() }
-                    .disabled(recents.projects.isEmpty)
+                    .disabled(recents.items.isEmpty)
             }
 
             Divider()

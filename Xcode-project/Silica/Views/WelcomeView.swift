@@ -5,7 +5,7 @@ struct WelcomeView: View {
     @Environment(\.openWindow) private var openWindow
     @State private var isDropTargeted = false
 
-    private var store: RecentProjectsStore { .shared }
+    private var store: RecentsStore { .shared }
     private var opener: ProjectOpener { ProjectOpener(openWindow: openWindow) }
 
     var body: some View {
@@ -69,13 +69,22 @@ struct WelcomeView: View {
                 Button {
                     opener.chooseAndOpen()
                 } label: {
-                    Label("Open Project…", systemImage: "folder.badge.plus")
+                    Label("Open…", systemImage: "folder")
                         .frame(maxWidth: .infinity)
                 }
                 .glassButtonStyle(prominent: true)
                 .keyboardShortcut("o")
+                .hint(String(localized: "Open a file or a project folder"))
 
-                if let last = store.projects.first {
+                Button {
+                    openWindow(id: WindowID.untitled, value: UUID())
+                } label: {
+                    Label("New File", systemImage: "square.and.pencil")
+                        .frame(maxWidth: .infinity)
+                }
+                .glassButtonStyle()
+
+                if let last = store.items.first {
                     Button {
                         opener.open(last)
                     } label: {
@@ -93,8 +102,9 @@ struct WelcomeView: View {
             .glassContainer(spacing: 12)
             .frame(width: 230)
 
-            Text("or drop a project folder anywhere in this window")
+            Text("or drop a file or folder anywhere in this window")
                 .font(.callout)
+                .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
                 .padding(.top, 14)
 
@@ -108,10 +118,10 @@ struct WelcomeView: View {
     private var recents: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Recent Projects")
+                Text("Recents")
                     .font(.headline)
                 Spacer()
-                if !store.projects.isEmpty {
+                if !store.items.isEmpty {
                     Button("Clear") { store.clear() }
                         .buttonStyle(.borderless)
                         .font(.callout)
@@ -121,21 +131,23 @@ struct WelcomeView: View {
             .padding(.horizontal, 10)
             .padding(.top, 6)
 
-            if store.projects.isEmpty {
+            if store.items.isEmpty {
                 ContentUnavailableView(
-                    "No Recent Projects",
+                    "No Recents",
                     systemImage: "clock.arrow.circlepath",
-                    description: Text("Projects you open will show up here.")
+                    description: Text(
+                        "Projects and files you open will show up here."
+                    )
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
                     LazyVStack(spacing: 2) {
-                        ForEach(store.projects) { project in
-                            RecentProjectRow(project: project) {
-                                opener.open(project)
+                        ForEach(store.items) { item in
+                            RecentItemRow(item: item) {
+                                opener.open(item)
                             } remove: {
-                                withAnimation { store.remove(project.id) }
+                                withAnimation { store.remove(item.id) }
                             }
                         }
                     }
@@ -157,7 +169,7 @@ struct WelcomeView: View {
         _ = provider.loadObject(ofClass: URL.self) { url, _ in
             guard let url else { return }
             Task { @MainActor in
-                // A folder opens as a project; a file in the project it belongs to.
+                // A folder opens as a project; a file in its project, or on its own.
                 ExternalOpener.shared.open([url])
             }
         }
@@ -165,8 +177,8 @@ struct WelcomeView: View {
     }
 }
 
-private struct RecentProjectRow: View {
-    let project: RecentProject
+private struct RecentItemRow: View {
+    let item: RecentItem
     let open: () -> Void
     let remove: () -> Void
 
@@ -175,18 +187,20 @@ private struct RecentProjectRow: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 12) {
-                // The icon Finder shows for the folder, as in the file tree.
+                // As in the file tree: the icon Finder shows for a folder, a symbol for
+                // a file.
                 FileIcon(
-                    url: URL(filePath: project.path),
-                    isDirectory: true,
+                    url: URL(filePath: item.path),
+                    isDirectory: !item.isFile,
                     width: 30
                 )
+                .font(.title2)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(project.name)
+                    Text(item.name)
                         .font(.body.weight(.semibold))
                         .lineLimit(1)
-                    Text(project.displayPath)
+                    Text(item.displayPath)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -204,7 +218,7 @@ private struct RecentProjectRow: View {
                     .hint(String(localized: "Remove from Recents"))
                 } else {
                     Text(
-                        project.lastOpened.formatted(
+                        item.lastOpened.formatted(
                             .relative(presentation: .named)
                         )
                     )
@@ -225,9 +239,9 @@ private struct RecentProjectRow: View {
         .contextMenu {
             Button("Open", action: open)
             Button("Show in Finder") {
-                Finder.reveal(URL(filePath: project.path))
+                Finder.reveal(URL(filePath: item.path))
             }
-            Button("Copy Path") { Finder.copyPath(URL(filePath: project.path)) }
+            Button("Copy Path") { Finder.copyPath(URL(filePath: item.path)) }
             Divider()
             Button("Remove from Recents", role: .destructive, action: remove)
         }

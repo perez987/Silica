@@ -108,3 +108,12 @@
 "The command couldn’t be installed." = "The command couldn’t be installed.";
 "Run this in Terminal to install it:" = "Run this in Terminal to install it:";
 "Copy Command" = "Copy Command";
+"Open a file or a project folder" = "Open a file or a project folder";
+"or drop a file or folder anywhere in this window" = "or drop a file or folder anywhere in this window";
+"Recents" = "Recents";
+"No Recents" = "No Recents";
+"Projects and files you open will show up here." = "Projects and files you open will show up here.";
+"This project is no longer in the recents." = "This project is no longer in the recents.";
+"Go to line" = "Go to line";
+"Type “:” and a line number" = "Type “:” and a line number";
+"Do you want to save the changes you made to %lld files?" = "Do you want to save the changes you made to %lld files?";

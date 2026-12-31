@@ -44,12 +44,13 @@ Silica needs macOS 15 or later. The Liquid Glass look needs macOS 26; earlier ve
 - **HTML preview**, including unsaved edits, project assets and page scripts.
 - **PDF viewing**, including password-protected files.
 - **Editing tools.** Tabs, in-file search with highlighted matches, line numbers, indent guides, a vertical scrollbar (following macOS scroll bar preferences), an optional minimap, word wrap, go to line, toggle comment, and moving or duplicating lines.
-- **Integrated terminal.** Open a resizable terminal below the editor using the title bar or ⌃`. Shells start in the project folder (or home for a standalone window); add tabs, drag to reorder them, and hide the card without stopping them. Command-click links or file paths to open them.
+- **Integrated terminal.** Open a resizable terminal below the editor using the title bar or ⌃`. Shells start in the project folder (or the file's folder in a window without a project); add tabs, drag to reorder them, and hide the card without stopping them. Command-click links or file paths to open them.
+- **Single files.** A file that isn't in an open project or a git repository opens in a small window of its own, without a file tree, and is listed in the recents by itself.
 - **New files.** Press `⌘N` to start an empty plain-text file, even without an open project. Choose where to save it when ready; the suggested filename uses `.txt`, which you can change.
-- **Picks up where you left off.** Projects reopen their tabs, and recent projects are on the welcome window. Choose the welcome window, an empty workspace, or a blank text file at launch in Settings › General. Reopen the welcome window with File › Welcome Window or `⇧⌘1`.
+- **Picks up where you left off.** Projects reopen their tabs, and recent projects and files are on the welcome window. Choose the welcome window, an empty workspace, or a blank text file at launch in Settings › General. Reopen the welcome window with File › Welcome Window or `⇧⌘1`.
 - **Appearance and language.** Choose glass or opaque windows in Settings › General. The opaque editor background is black in dark appearance and white in light appearance. Silica follows the macOS language preference, with English and Spanish available.
 - **Works with Finder.** Use Open With or drop files on the Dock icon. Drag a file or folder out of the sidebar, or the project's folder icon from beside its name, to hand it to Terminal, Finder or another app.
-- **Opens from the terminal.** `silica .` opens the current folder as a project, and `silica <file>` opens a file in the project it belongs to. Homebrew installs the command with the app; otherwise install it from Settings › General.
+- **Opens from the terminal.** `silica .` opens the current folder as a project, and `silica <file>` opens a file, in its project if it has one. Homebrew installs the command with the app; otherwise install it from Settings › General.
 
 ## Keyboard shortcuts
 

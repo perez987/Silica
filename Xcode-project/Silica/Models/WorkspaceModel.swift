@@ -47,6 +47,7 @@ final class WorkspaceModel {
                 self.passingTab = nil
             }
             scheduleSessionSave()
+            if isStandalone { watchOpenFiles() }
         }
     }
     /// The tab of a file the arrow keys passed in the tree, if it's still there: the
@@ -71,6 +72,8 @@ final class WorkspaceModel {
     @ObservationIgnored weak var window: NSWindow?
     @ObservationIgnored private var isAccessingScope: Bool
     @ObservationIgnored private var watcher: ProjectWatcher?
+    /// Without a project, the files `watcher` watches: those open in tabs.
+    @ObservationIgnored private var watchedFiles: Set<URL> = []
     @ObservationIgnored private var terminationObserver: NSObjectProtocol?
     @ObservationIgnored private var isRestoringSession = false
     @ObservationIgnored private var sessionSaveTask: Task<Void, Never>?
@@ -382,7 +385,7 @@ final class WorkspaceModel {
 
     /// Starts a terminal in a new last tab, and makes it the one the card shows.
     private func makeTerminal() -> TerminalSession? {
-        guard let terminal = TerminalSession(directory: rootURL) else {
+        guard let terminal = TerminalSession(directory: terminalDirectory) else {
             let alert = NSAlert()
             alert.messageText = String(localized: "Can’t Open Terminal")
             alert.informativeText = String(
@@ -404,6 +407,15 @@ final class WorkspaceModel {
         terminals.append(terminal)
         self.terminal = terminal
         return terminal
+    }
+
+    /// Where a new shell starts: the project's folder or, without one, the folder of
+    /// the file on show.
+    private var terminalDirectory: URL {
+        guard isStandalone, let activeTab, !activeTab.isUntitled else {
+            return rootURL
+        }
+        return activeTab.deletingLastPathComponent()
     }
 
     private func focusEditor() {
@@ -805,6 +817,26 @@ final class WorkspaceModel {
         }
     }
 
+    /// Without a project folder to watch, keeps an eye on the open files alone: their
+    /// folder may be the home folder, or one as busy. Those just opened, or notes just
+    /// saved, go in the recents, where a project's files have their project instead.
+    private func watchOpenFiles() {
+        let tabs = openTabs.filter { !$0.isUntitled }
+        let files = Set(tabs)
+        guard files != watchedFiles else { return }
+        for file in tabs where !watchedFiles.contains(file) {
+            _ = try? RecentsStore.shared.register(file, isFile: true)
+        }
+        watchedFiles = files
+        watcher?.stop()
+        watcher =
+            files.isEmpty
+            ? nil
+            : ProjectWatcher(files: Array(files)) { [weak self] in
+                self?.refresh()
+            }
+    }
+
     private func syncOpenFilesWithDisk() {
         for url in openTabs {
             guard let buffer = buffers[url], buffer.syncWithDisk() else {
@@ -974,7 +1006,7 @@ final class WorkspaceModel {
             selection = nil
             return
         }
-        quickOpen.noteOpened(url)
+        if !isStandalone { quickOpen.noteOpened(url) }
         if selection != url {
             selection = url
         }
@@ -1049,6 +1081,14 @@ final class WorkspaceModel {
                     openTabs[min(index, openTabs.count - 1)],
                     keepsTab: false
                 )
+            }
+        }
+        // Without a project the window is there for its files, and goes with the last.
+        // A turn later, as this can be in the middle of an animated change.
+        if isStandalone, openTabs.isEmpty {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.openTabs.isEmpty else { return }
+                self.window?.performClose(nil)
             }
         }
     }
@@ -1235,7 +1275,8 @@ final class WorkspaceModel {
         }
     }
 
-    /// Starts in the file's folder, or the project for an untitled file.
+    /// Starts in the file's folder, or the project for an untitled file. Without a
+    /// project, that's wherever the last one was saved.
     private func savePanel(for buffer: EditorBuffer) -> NSSavePanel {
         let panel = NSSavePanel()
         panel.directoryURL =
@@ -1276,7 +1317,15 @@ final class WorkspaceModel {
             buffers[destination] = nil
         }
         buffers[source] = nil
-        buffers[destination] = makeBuffer(for: destination)
+        let saved = makeBuffer(for: destination)
+        // Typing goes on where it was, as after any other save.
+        if let controller = buffer.textController {
+            saved.textController?.restorePosition(
+                cursor: controller.cursorLocation,
+                topLine: controller.savedTopLine
+            )
+        }
+        buffers[destination] = saved
         if let index = openTabs.firstIndex(of: source) {
             openTabs[index] = destination
         } else {
@@ -1615,10 +1664,16 @@ final class WorkspaceModel {
             )
             alert.addButton(withTitle: String(localized: "Save"))
         } else {
-            alert.messageText = String(
-                localized:
-                    "Do you want to save the changes you made to \(unsaved.count) files in “\(name)”?"
-            )
+            alert.messageText =
+                isStandalone
+                ? String(
+                    localized:
+                        "Do you want to save the changes you made to \(unsaved.count) files?"
+                )
+                : String(
+                    localized:
+                        "Do you want to save the changes you made to \(unsaved.count) files in “\(name)”?"
+                )
             let names = unsaved.prefix(5).map(\.name).formatted(
                 .list(type: .and)
             )

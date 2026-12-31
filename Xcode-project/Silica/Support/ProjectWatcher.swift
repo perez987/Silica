@@ -1,16 +1,38 @@
 import CoreServices
 import Foundation
 
-/// Reports changes anywhere under a project folder (FSEvents), batched over a
-/// short delay so a `git checkout` or a build arrives as one callback.
+/// Reports changes anywhere under a project folder (FSEvents), or to single files,
+/// batched over a short delay so a `git checkout` or a build arrives as one callback.
 final class ProjectWatcher {
     private var stream: FSEventStreamRef?
     private let onChange: () -> Void
+    /// Only single files are watched, so every event is about one of them.
+    private let watchesFiles: Bool
 
     /// `onChange` runs on the main queue.
     init(url: URL, onChange: @escaping () -> Void) {
         self.onChange = onChange
+        watchesFiles = false
+        start(watching: [url.path(percentEncoded: false)])
+    }
 
+    /// Watches files and nothing else in their folders. One that is deleted, or
+    /// replaced as most apps do when they save, is still watched when it's back.
+    init(files: [URL], onChange: @escaping () -> Void) {
+        self.onChange = onChange
+        watchesFiles = true
+        // Under their real paths, which are what the events are for.
+        let paths = files.map { file in
+            let folder = file.deletingLastPathComponent()
+            let path =
+                (try? folder.resourceValues(forKeys: [.canonicalPathKey]))?
+                .canonicalPath ?? folder.path(percentEncoded: false)
+            return path.trimmingTrailingSlash + "/" + file.lastPathComponent
+        }
+        start(watching: paths, flags: kFSEventStreamCreateFlagFileEvents)
+    }
+
+    private func start(watching paths: [String], flags: Int = 0) {
         var context = FSEventStreamContext(
             version: 0,
             // Released in `stop()`, so the stream never outlives its watcher.
@@ -32,10 +54,12 @@ final class ProjectWatcher {
                 nil,
                 callback,
                 &context,
-                [url.path(percentEncoded: false)] as CFArray,
+                paths as CFArray,
                 FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
                 0.3,
-                FSEventStreamCreateFlags(kFSEventStreamCreateFlagUseCFTypes)
+                FSEventStreamCreateFlags(
+                    kFSEventStreamCreateFlagUseCFTypes | flags
+                )
             )
         else {
             Unmanaged.passUnretained(self).release()
@@ -56,6 +80,10 @@ final class ProjectWatcher {
     }
 
     private func handle(_ paths: [String]) {
+        if watchesFiles {
+            onChange()
+            return
+        }
         // Git rewrites its own files constantly (index, locks, logs); the working
         // tree changes a checkout makes arrive as their own events.
         let relevant = paths.contains { path in

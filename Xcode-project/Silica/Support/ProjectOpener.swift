@@ -5,10 +5,10 @@ import SwiftUI
 struct ProjectOpener {
     let openWindow: OpenWindowAction
 
-    private var store: RecentProjectsStore { .shared }
+    private var store: RecentsStore { .shared }
 
     /// The Open panel: a folder opens as a project; files open in the project they
-    /// belong to (see `ExternalOpener`).
+    /// belong to, or on their own (see `ExternalOpener`).
     func chooseAndOpen() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
@@ -33,9 +33,10 @@ struct ProjectOpener {
         }
     }
 
-    func open(_ project: RecentProject) {
+    /// From the recents: a project in its window, a file as from Finder.
+    func open(_ item: RecentItem) {
         do {
-            let url = try store.resolveURL(for: project.id)
+            let url = try store.resolveURL(for: item.id)
             guard
                 FileManager.default.fileExists(
                     atPath: url.path(percentEncoded: false)
@@ -43,12 +44,17 @@ struct ProjectOpener {
             else {
                 throw CocoaError(.fileNoSuchFile)
             }
-            store.markOpened(project.id)
-            openWindow(id: WindowID.workspace, value: project.id)
+            store.markOpened(item.id)
+            if item.isFile {
+                ExternalOpener.shared.openWindow = openWindow
+                ExternalOpener.shared.open([url])
+            } else {
+                openWindow(id: WindowID.workspace, value: item.id)
+            }
         } catch {
             let alert = NSAlert()
             alert.messageText = String(
-                localized: "“\(project.name)” couldn’t be opened."
+                localized: "“\(item.name)” couldn’t be opened."
             )
             alert.informativeText = String(
                 localized: "It may have been moved, renamed or deleted."
@@ -56,7 +62,7 @@ struct ProjectOpener {
             alert.addButton(withTitle: String(localized: "Remove from Recents"))
             alert.addButton(withTitle: String(localized: "Cancel"))
             if alert.runModal() == .alertFirstButtonReturn {
-                store.remove(project.id)
+                store.remove(item.id)
             }
         }
     }

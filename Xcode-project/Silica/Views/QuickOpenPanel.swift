@@ -54,7 +54,9 @@ private struct QuickOpenPanel: View {
                 .font(.title3)
                 .foregroundStyle(.secondary)
             TextField(
-                "Search files by name (add :line to jump)",
+                workspace.isStandalone
+                    ? "Go to line"
+                    : "Search files by name (add :line to jump)",
                 text: $model.query,
                 selection: $fieldSelection
             )
@@ -97,9 +99,11 @@ private struct QuickOpenPanel: View {
             .frame(height: Self.rowHeight + 8)
         } else if model.results.isEmpty {
             Text(
-                model.isIndexing
-                    ? String(localized: "Indexing files…")
-                    : String(localized: "No matching files")
+                workspace.isStandalone
+                    ? String(localized: "Type “:” and a line number")
+                    : model.isIndexing
+                        ? String(localized: "Indexing files…")
+                        : String(localized: "No matching files")
             )
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity)

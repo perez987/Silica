@@ -109,11 +109,7 @@
 "Version %@" = "Versión %@";
 "Open Project…" = "Abrir proyecto…";
 "Reopen “%@”" = "Reabrir «%@»";
-"or drop a project folder anywhere in this window" = "o suelta una carpeta de proyecto en cualquier lugar de esta ventana";
-"Recent Projects" = "Proyectos recientes";
 "Clear" = "Borrar";
-"No Recent Projects" = "No hay proyectos recientes";
-"Projects you open will show up here." = "Los proyectos que abras aparecerán aquí.";
 "Remove from Recents" = "Eliminar de recientes";
 "Open" = "Abrir";
 "Show in Finder" = "Mostrar en Finder";
@@ -176,7 +172,6 @@
 "“%@” couldn’t be opened." = "No se ha podido abrir «%@».";
 "It may have been moved, renamed or deleted." = "Puede que se haya movido, renombrado o eliminado.";
 "Cancel" = "Cancelar";
-"This project is no longer in the recent projects list." = "Este proyecto ya no está en la lista de proyectos recientes.";
 "“%@” couldn’t be decoded as an image." = "No se ha podido decodificar «%@» como imagen.";
 "“%@” couldn’t be read as a PDF." = "No se ha podido leer «%@» como PDF.";
 "Password Required" = "Contraseña necesaria";
@@ -313,3 +308,12 @@
 "The command couldn’t be installed." = "No se ha podido instalar el comando.";
 "Run this in Terminal to install it:" = "Ejecuta esto en Terminal para instalarlo:";
 "Copy Command" = "Copiar comando";
+"Open a file or a project folder" = "Abrir un archivo o una carpeta de proyecto";
+"or drop a file or folder anywhere in this window" = "o suelta un archivo o una carpeta en cualquier lugar de esta ventana";
+"Recents" = "Recientes";
+"No Recents" = "No hay recientes";
+"Projects and files you open will show up here." = "Los proyectos y archivos que abras aparecerán aquí.";
+"This project is no longer in the recents." = "Este proyecto ya no está en los recientes.";
+"Go to line" = "Ir a la línea";
+"Type “:” and a line number" = "Escribe «:» y un número de línea";
+"Do you want to save the changes you made to %lld files?" = "¿Quieres guardar los cambios realizados en %lld archivos?";
